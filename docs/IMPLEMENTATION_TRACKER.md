@@ -1,10 +1,11 @@
 # Lightning integration · synthetic request passed
 
-One synthetic inference was authorized and executed by the owner on Windows. Approval is consumed. No further live actions authorized.
+One synthetic inference was authorized and executed by the owner on Windows. Approval is consumed. A separate one-request Telegram identity check was subsequently authorized and completed. Both approvals are consumed.
 
 - OFFLINE_VERIFIED — nvidia/nemotron-3.5-lightning-30b-a3b is the selected default. Schema and non-thinking request fixtures, returned identity, quota, failures, no-retry and local credential check covered. The app remains mock and dry-run with automation disabled and daily limit 200.
 - OFFLINE_VERIFIED — 75 backend tests, 1 frontend test, web build, browser checks and one isolated Telegram rehearsal passed. Temporary PostgreSQL migration and Redis worker probe passed. See docs/evidence/lightning.
 - LIVE_VERIFIED — owner-reported synthetic Lightning probe, HTTP 200 in 2250 ms. Validated recruitment draft. 343 input + 100 output = 443 tokens, zero reported reasoning tokens. See [sanitized result](evidence/lightning/live-synthetic.json). Draft wording, provider billing and daily counter were not independently inspected.
+- LIVE_VERIFIED — owner-provided Telegram getMe output returned HTTP 200, authenticated true, is_bot true, username_match true and can_connect_to_business true. Secretary Mode capability only. No credential or chat identifiers stored. Account connection and reply rights remain unverified.
 - BLOCKED — Telegram live connection, processing any private message and sending one reply each require separate authorization. No deployment or ARM64 verification.
 
 - OFFLINE_VERIFIED — scripts/setup_nvidia.py passed pip check and hidden-input simulation on Linux using a synthetic key. 41 Windows x64-compatible wheels resolved for CPython 3.12. Native Windows execution and account access remain unverified.
