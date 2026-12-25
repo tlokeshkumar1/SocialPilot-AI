@@ -1,0 +1,17 @@
+.env*
+!.env.example
+*.pem
+*.key
+*.db*
+*.sqlite*
+*token*
+*secret*
+*.log
+**/__pycache__/
+.*cache/
+.venv/
+node_modules/
+dist/
+.expo/
+*.zip
+*.bak
