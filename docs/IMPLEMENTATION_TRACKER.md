@@ -1,3 +1,9 @@
+# Telegram receive-only dashboard
+
+- OFFLINE_VERIFIED — 86 backend tests passed with one deprecation warning, Ruff passed, 1 frontend test and production build passed. Both the existing Chromium workflow and the mocked receiver login, test card and emergency stop passed. Run the latter from backend with the frontend built, Playwright installed and PYTHONPATH=. via python tests/polling_browser.py.
+- OFFLINE_VERIFIED — private session pins, webhook refusal, four business event types, deduplication, revocation and receive-only isolation. See [Windows instructions](../README.md#local-telegram-receive-only-test).
+- BLOCKED — live polling awaits separate approval. Owner reports single-chat setup saved. Live connection rights, incoming card, Telegram-based inference and delivery remain unverified. No provider calls during these tests.
+
 # Lightning integration · synthetic request passed
 
 One synthetic inference was authorized and executed by the owner on Windows. Approval is consumed. A separate one-request Telegram identity check was subsequently authorized and completed. Both approvals are consumed.

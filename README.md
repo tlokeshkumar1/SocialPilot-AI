@@ -77,3 +77,25 @@ Use the README dependency installation steps. From frontend run npm ci and npm r
 Open Connections, enter synthetic chat 33 and select Check Telegram scope. Open Inbox. Only one synthetic hiring message should appear, without a draft. Choose Generate mock draft, edit it, then select Approve dry run. Check Activity and press Emergency stop. Stop the terminal with Ctrl+C. Temporary application records are discarded. The test is also available via PYTHONPATH=. python tests/rehearsal_browser.py with Playwright Chromium installed.
 
 The new default is nvidia/nemotron-3.5-lightning-30b-a3b. Existing private environment overrides take precedence. The application stays in mock mode. Follow the Windows offline credential check before requesting approval. See docs/LIVE_PLAN.md.
+
+## Local Telegram receive-only test
+
+Use a dedicated bot with exactly one consenting private chat selected in Secretary Mode. Confirm that selection manually. The API permission check cannot enumerate the selected chats. Stop other pollers first. [getUpdates](https://core.telegram.org/bots/api#getupdates) changes allowed update types and advancing its offset acknowledges queued events, including discarded events. Existing webhooks block startup and are left intact.
+
+From Windows PowerShell with the existing backend virtual environment installed, prepare offline.
+
+```powershell
+Set-Location D:\Projects\SocialPilot-AI
+git pull --ff-only origin main
+Set-Location frontend
+npm ci
+npm run build
+Set-Location ..\backend
+.\.venv\Scripts\python.exe receive.py
+```
+
+Only after explicit approval for one live session run `.\.venv\Scripts\python.exe receive.py --live` and type `APPROVE RECEIVE ONLY`. Enter independently verified numeric Telegram owner and tester user IDs, a new temporary password (12–128 characters) and the dedicated bot token privately. Never paste them into chat. If IDs are unknown, pause.
+
+Sign in at http://127.0.0.1:18946 with that password. Login begins the checks and up to 40 polls within five minutes. Once Ready appears, privately share the displayed one-time phrase with the tester to send exactly once to the owner's personal account. If the connection event is missing, verification waits for the matching message. The receiver checks the current connection before display. Expect one test card. Edits and deletions remove content. Emergency stop or sign out clears the card and stops polling. Close with Ctrl+C even if you close the tab. Do not restart without renewed approval.
+
+This isolated SocialPilot dashboard uses session memory only, with no access to ordinary application history, AI or outbound endpoints. No public listener or webhook is needed.

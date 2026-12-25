@@ -100,6 +100,8 @@ type Entry = {
   };
 };
 type Data = {
+  receiver?: string;
+  challenge?: string;
   business_status: string;
   contacts: { id: string; policy: Policy }[];
   events: Entry[];
@@ -132,7 +134,7 @@ export function App() {
     queryKey: ["dashboard"],
     queryFn: () => request("dashboard"),
     enabled: logged,
-    refetchInterval: 15000,
+    refetchInterval: (query) => (query.state.data?.receiver ? 2000 : 15000),
     retry: false,
   });
   const d = q.data;
@@ -193,6 +195,61 @@ export function App() {
           <button onClick={() => location.reload()}>Sign in again</button>
         ) : (
           "Loading…"
+        )}
+      </main>
+    );
+  if (d.receiver)
+    return (
+      <main>
+        <header>
+          <span>Telegram · Receive only</span>
+          <button
+            className="stop"
+            onClick={() => act("automation/emergency-stop")}
+          >
+            Emergency stop
+          </button>
+          <button
+            className="soft"
+            onClick={async () => {
+              await request("auth/logout", {});
+              location.reload();
+            }}
+          >
+            Sign out
+          </button>
+        </header>
+        <h1>Test inbox</h1>
+        <p>
+          No AI processing or outgoing messages. Session ends after five
+          minutes.
+        </p>
+        {q.isError ? (
+          <article>
+            Connection lost. Close the receiver terminal before restarting.
+          </article>
+        ) : (
+          <>
+            <article>
+              <h2>{d.receiver}</h2>
+              {d.challenge && (
+                <>
+                  <p>
+                    Share this exact phrase privately with the selected tester.
+                    Only the first matching text can appear here.
+                  </p>
+                  <strong>{d.challenge}</strong>
+                </>
+              )}
+            </article>
+            {d.events.map((e) => (
+              <article key={e.id}>
+                <h2>{e.contact}</h2>
+                <p>{e.body.text}</p>
+                <small>{new Date(e.created).toLocaleString()}</small>
+              </article>
+            ))}
+          </>
         )}
       </main>
     );
