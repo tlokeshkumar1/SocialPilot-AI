@@ -7,6 +7,8 @@ Continued ad7d718. This is a model migration on main. Historical deprecation not
 - BLOCKED — NVIDIA account compatibility and real response metrics. User requested no network test before private key setup. Use docs/LIVE_PLAN.md on Windows. No Oracle or Windows target connected here. Request separate approval after key setup.
 - BLOCKED — live Telegram connection, private-message inference and one outbound reply each need their own gate. No real messages, no live inference, no deployment and no production credentials supplied. Native Windows execution and permanent ARM64 hosting remain unverified.
 
+- OFFLINE_VERIFIED — scripts/setup_nvidia.py passed pip check and hidden-input simulation on Linux using a synthetic key. 41 Windows x64-compatible wheels resolved for CPython 3.12. Native Windows execution and account access remain unverified.
+
 # SocialPilot AI · checkpoint 05
 
 Continued GitHub main 13f493c. Evidence under docs/evidence/05. No provider or infrastructure activation was authorized. No LIVE_VERIFIED results.

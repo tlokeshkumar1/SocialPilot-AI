@@ -7,18 +7,16 @@ NVIDIA lists nvidia/nemotron-3.5-lightning-30b-a3b and structured output at http
 Use a private, trusted PowerShell terminal, Python 3.12 and an up-to-date clean checkout of main. From the repository root run
 
 ```powershell
-Set-Location backend
-py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m app.probe
-.\.venv\Scripts\python.exe -m app.probe --check-key
+py -3.12 scripts/setup_nvidia.py --check-key
 ```
+
+This helper creates or reuses backend/.venv, installs binary dependencies, checks their consistency and starts a hidden local prompt. Package installation can access the Python package index. The helper has no live option.
 
 Keep LLM_PROVIDER=mock, AUTOMATION_ENABLED=false and DRY_RUN=true. If a private .env still selects Nano or GPT-OSS, update only NVIDIA_MODEL to nvidia/nemotron-3.5-lightning-30b-a3b. Leave NVIDIA_API_KEY empty. Generate a dedicated key through the official model page. Paste only at the hidden prompt, never in chat, logs, command arguments or Git. The local check accepts plausible input and discards it. It cannot check credentials against NVIDIA. No Linux vault setup is needed for this one-shot path. Do not use shell transcription.
 
 ## Approval required before proceeding
 
-After local setup report only that the check passed. Request separate explicit approval for one NVIDIA call with “Could we discuss a Python developer vacancy?” and no private context. Only after approval use the same Python command with --live-once on the same machine and database. Read the confirmation, type the exact required phrase and enter the key privately again. Never enable the web service's NIM provider for this test. The runner overrides provider only in memory. It records a single durable reservation before I/O, charges the UTC daily counter, sends at most one request and never retries. Failure consumes the reservation. Do not switch databases or delete the reservation to repeat it. Only report sanitized metrics and whether validation passed. Model mismatch, incomplete tokens or invalid JSON fail closed.
+After local setup report only that the check passed. Request separate explicit approval for one NVIDIA call with “Could we discuss a Python developer vacancy?” and no private context. Only after approval change into backend and use .\.venv\Scripts\python.exe -m app.probe --live-once on the same machine and database. Read the confirmation, type the exact required phrase and enter the key privately again. Never enable the web service's NIM provider for this test. The runner overrides provider only in memory. It records a single durable reservation before I/O, charges the UTC daily counter, sends at most one request and never retries. Failure consumes the reservation. Do not switch databases or delete the reservation to repeat it. Only report sanitized metrics and whether validation passed. Model mismatch, incomplete tokens or invalid JSON fail closed.
 
 ## Telegram preparation
 
