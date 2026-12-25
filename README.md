@@ -57,3 +57,9 @@ Run sh scripts/backup.sh with the Compose database running. Encrypt the dump bef
 ## Checkpoint 02
 
 Webhook intake persists eligible events before background processing. Mock startup also recovers unfinished work. On SQLite keep the worker off and use a single API process. Use PostgreSQL for separate workers. Check Activity for uncertain delivery outcomes. Never manually retry without checking the original attempt first. Telegram connected-business requests use an offline Bot API simulator. See docs/IMPLEMENTATION_TRACKER.md for verified scope and remaining gates.
+
+## Checkpoint 03
+
+Read docs/IMPLEMENTATION_TRACKER.md, docs/SECURITY.md and docs/LIVE_PLAN.md. Test evidence is under docs/evidence. Setup endpoints are authenticated offline checks only.
+
+Android signing preparation uses mobile/eas.json internal with local credentials. Resolve mobile audit findings and retest before release. On an authorized private build host install the Android SDK, JDK and compatible EAS CLI, use a private release keystore and ignored credentials.json following https://docs.expo.dev/app-signing/local-credentials/ . Set the approved EXPO_PUBLIC_API_URL before building. From mobile use eas build --platform android --profile internal --local only after build authorization. Verify the certificate fingerprint with apksigner verify --verbose --print-certs and test on an isolated device. No signing material or APK is included.

@@ -207,7 +207,24 @@ export function App() {
             <b>{e.contact}</b>
             {e.state === "uncertain" && (
               <small>
-                Outcome unknown. Check the provider before retrying.
+                Check provider history first. Neither choice resends.
+                <button
+                  onClick={() =>
+                    confirm("Confirm verified delivery?") &&
+                    act("recovery/" + e.id + "/confirmed")
+                  }
+                >
+                  Mark delivered
+                </button>
+                <button
+                  className="soft"
+                  onClick={() =>
+                    confirm("Close without resending?") &&
+                    act("recovery/" + e.id + "/abandon")
+                  }
+                >
+                  Abandon
+                </button>
               </small>
             )}
             {e.state === "queued" && (

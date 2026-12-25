@@ -566,3 +566,182 @@ async def test_withdrawal(api, monkeypatch, kind):
     assert (
         await api.post("approvals/" + eid, json={"action": "approve"})
     ).status_code == 409
+
+
+async def test_capacity(api, monkeypatch):
+    await allow(api)
+    monkeypatch.setattr(ai.cfg, "queue_limit", 1)
+    assert (await api.post("simulate", json=msg())).json() == "draft"
+    assert (await api.post("simulate", json=msg())).json() == "duplicate"
+    res = await api.post("simulate", json=msg(event="2"))
+    assert res.status_code == 503 and res.headers["retry-after"] == "60"
+    await api.post(
+        "approvals/" + (await dash(api))["events"][0]["id"], json={"action": "reject"}
+    )
+    assert (await api.post("simulate", json=msg(event="2"))).json() == "draft"
+
+
+async def test_operator(api, monkeypatch):
+    await allow(api)
+    await api.post("simulate", json=msg())
+    eid = (await dash(api))["events"][0]["id"]
+    spy = AsyncMock(return_value=("uncertain", 0))
+    monkeypatch.setattr(a.telegram.bot, "send", spy)
+    await a.decide(eid, a.Decision(action="approve"))
+    assert (await api.post("recovery/" + eid + "/abandon")).status_code == 200
+    assert (await api.post("recovery/" + eid + "/confirmed")).status_code == 409
+    await a.drain()
+    spy.assert_awaited_once()
+
+
+async def test_active_stop(api, monkeypatch):
+    await allow(api)
+    for i in range(2):
+        await api.post("simulate", json=msg(event=str(i)))
+    start, finish = asyncio.Event(), asyncio.Event()
+
+    async def send(*args):
+        start.set()
+        await finish.wait()
+        return "simulated", 0
+
+    spy = AsyncMock(side_effect=send)
+    monkeypatch.setattr(a.telegram.bot, "send", spy)
+    eid = (await dash(api))["events"][0]["id"]
+    task = asyncio.create_task(a.decide(eid, a.Decision(action="approve")))
+    await asyncio.wait_for(start.wait(), 3)
+    stop = asyncio.create_task(a.stop())
+    await asyncio.sleep(0.01)
+    finish.set()
+    await asyncio.gather(stop, task)
+    d = await dash(api)
+    assert d["rules"]["stop"] and sorted(x["state"] for x in d["events"]) == [
+        "approved",
+        "cancelled",
+    ]
+    spy.assert_awaited_once()
+
+
+async def test_vault(tmp_path, monkeypatch):
+    from cryptography.exceptions import InvalidTag
+
+    from app import vault
+
+    key = tmp_path / "master"
+    key.write_bytes(secrets.token_bytes(32))
+    key.chmod(0o600)
+    root = tmp_path / "store"
+    monkeypatch.setenv("PILOT_VAULT", str(root))
+    monkeypatch.setenv("PILOT_MASTER_FILE", str(key))
+    value = secrets.token_hex(32)
+    vault.put("telegram_secret", value)
+    raw = (root / "telegram_secret").read_bytes()
+    assert value.encode() not in raw and vault.get("telegram_secret") == value
+    (root / "instagram_secret").write_bytes(raw)
+    with pytest.raises(InvalidTag):
+        vault.get("instagram_secret")
+
+
+async def test_setup(api, monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+
+    assert (await api.get("setup/telegram")).json()["delivery"] == "offline"
+    assert (await api.post("setup/nvidia")).json()["test"] == "local mock"
+    monkeypatch.setattr(ai.cfg, "instagram_app_id", "123")
+    monkeypatch.setattr(
+        ai.cfg, "instagram_redirect", "https://example.invalid/callback"
+    )
+    url = urlsplit((await api.post("setup/instagram")).json()["url"])
+    assert url.hostname == "www.instagram.com"
+    for status in (200, 403):
+        assert (
+            await api.post(
+                "setup/instagram/validate",
+                json={"state": parse_qs(url.query)["state"][0]},
+            )
+        ).status_code == status
+
+
+async def test_backup_expire(api, tmp_path):
+    import sqlite3
+
+    from app.backup import copy
+
+    await allow(api)
+    await api.post("simulate", json=msg())
+    src = tmp_path / "test.db"
+    copy(src, tmp_path / "snapshot")
+    copy(tmp_path / "snapshot", tmp_path / "restored", True)
+    with sqlite3.connect(tmp_path / "restored") as c:
+        assert c.execute("select count(*) from sessions").fetchone()[0] == 0
+        assert c.execute("select state from events").fetchone()[0] == "cancelled"
+        assert json.loads(c.execute("select settings from owners").fetchone()[0])[
+            "stop"
+        ]
+    with pytest.raises(FileExistsError):
+        copy(src, tmp_path / "snapshot")
+    async with db.engine.begin() as c:
+        await c.execute(db.events.update().values(created="2000-01-01"))
+    await api.post("privacy/expire")
+    assert not (await dash(api))["events"]
+
+
+async def test_early_delete(api, monkeypatch):
+    secret = secrets.token_hex()
+    monkeypatch.setattr(ai.cfg, "telegram_secret", ai.SecretStr(secret))
+    monkeypatch.setattr(ai.cfg, "telegram_business_id", "fixture")
+    await api.post("rules", json={"platforms": ["business"], "unknown": True})
+
+    async def send(i, key, data):
+        assert (
+            await api.post(
+                "webhooks/telegram",
+                headers={"x-telegram-bot-api-secret-token": secret},
+                json={"update_id": i, key: data},
+            )
+        ).status_code == 200
+
+    info = {"id": "fixture", "is_enabled": True, "rights": {"can_reply": True}}
+    await send(1, "business_connection", info)
+    base = {"business_connection_id": "fixture", "chat": {"type": "private", "id": 33}}
+    await send(3, "deleted_business_messages", {**base, "message_ids": [7]})
+    await send(
+        2,
+        "business_message",
+        {
+            **base,
+            "from": {"id": 33},
+            "date": int(time.time()),
+            "message_id": 7,
+            "text": "hello",
+        },
+    )
+    assert not (await dash(api))["events"]
+    await send(1, "business_connection", {**info, "is_enabled": False})
+    await send(1, "business_connection", info)
+    assert (await dash(api))["business_status"] == "revoked"
+
+
+async def test_single_chat_setup(api, monkeypatch):
+    monkeypatch.setattr(ai.cfg, "telegram_business_id", "fixture")
+    async with db.engine.begin() as c:
+        await c.execute(
+            db.connections.insert().values(
+                id="business",
+                rights={
+                    "connection": "fixture",
+                    "reply": True,
+                    "update": 1,
+                    "checked": time.time(),
+                },
+            )
+        )
+    await api.post("rules", json={"platforms": ["business"]})
+    await api.post("contacts/business:1", json={"mode": "DRAFT_ONLY"})
+    assert (await api.post("setup/telegram", json={"test_chat": "1"})).json()[
+        "registered"
+    ] is False
+    await api.post("contacts/business:2", json={"mode": "DRAFT_ONLY"})
+    assert (
+        await api.post("setup/telegram", json={"test_chat": "1"})
+    ).status_code == 409

@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import re
 import time
 from typing import Literal
@@ -7,6 +8,8 @@ from typing import Literal
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from . import vault
 
 
 class Settings(BaseSettings):
@@ -22,6 +25,9 @@ class Settings(BaseSettings):
     nvidia_max_output_tokens: int = Field(256, ge=32, le=2048)
     nvidia_timeout_seconds: float = Field(30, gt=0, le=90)
     nvidia_temperature: float = Field(0.3, ge=0, le=1)
+    queue_limit: int = Field(200, ge=1, le=10000)
+    instagram_app_id: str = ""
+    instagram_redirect: str = ""
     input_limit: int = Field(1600, ge=128, le=4000)
     llm_provider: Literal["mock", "nim"] = "mock"
     automation_enabled: bool = False
@@ -35,6 +41,16 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def safe(self):
+        if os.getenv("PILOT_VAULT"):
+            for name in (
+                "telegram_secret",
+                "instagram_secret",
+                "verify_token",
+                "nvidia_api_key",
+            ):
+                if getattr(self, name).get_secret_value():
+                    raise ValueError("Do not mix credential sources")
+                setattr(self, name, SecretStr(vault.get(name)))
         if self.automation_enabled or not self.dry_run:
             raise ValueError("Dry-run build only")
         if (

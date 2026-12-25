@@ -4,7 +4,9 @@ import hashlib
 import secrets
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from typing import Literal
+from urllib.parse import urlencode, urlsplit
 
 import jwt
 from argon2 import PasswordHasher
@@ -13,6 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.security import HTTPBearer
 from pydantic import Field, SecretStr
+from sqlalchemy import func
 
 from . import ai, db, providers, telegram
 from . import policy as p
@@ -380,7 +383,27 @@ async def decide(eid: str, data: Decision):
     await drain()
 
 
+async def expire():
+    async with p.gate(), db.engine.begin() as c:
+        days = (await p.rules(c)).retention_days
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        ids = (
+            db.events.select()
+            .with_only_columns(db.events.c.id)
+            .where(db.events.c.created < cutoff)
+        )
+        await c.execute(db.outbox.delete().where(db.outbox.c.event.in_(ids)))
+        await c.execute(db.events.delete().where(db.events.c.created < cutoff))
+        await c.execute(
+            db.connections.delete().where(
+                db.connections.c.id.like("oauth:%"),
+                db.connections.c.rights["expires"].as_integer() < int(time.time()),
+            )
+        )
+
+
 async def drain():
+    await expire()
     await p.recover()
     async with db.engine.connect() as c:
         ids = list(
@@ -390,6 +413,10 @@ async def drain():
                     .with_only_columns(db.events.c.id)
                     .where(db.events.c.state == "queued")
                     .order_by(db.events.c.created)
+                    .where(
+                        func.coalesce(db.events.c.body["next_attempt"].as_float(), 0)
+                        <= time.time()
+                    )
                     .limit(100)
                 )
             ).scalars()
@@ -430,9 +457,15 @@ async def drain():
                     )
             # A crash after this commit is ambiguous. Never replay it automatically.
             if outcome == "dispatching":
-                outcome, due = await telegram.bot.send(
-                    row.contact, body["reply"], ai.cfg.telegram_business_id
-                )
+                try:
+                    outcome, due = await asyncio.wait_for(
+                        telegram.bot.send(
+                            row.contact, body["reply"], ai.cfg.telegram_business_id
+                        ),
+                        timeout=3,
+                    )
+                except TimeoutError:
+                    outcome, due = "uncertain", 0
                 if outcome == "retry":
                     body["next_attempt"] = due
                     outcome = "pending" if body["attempts"] < 3 else "failed"
@@ -487,7 +520,13 @@ async def webhook(platform: str, request: Request, background: BackgroundTasks):
                 if (
                     prev
                     and prev["connection"] == m.connection
-                    and prev["update"] >= m.update
+                    and (
+                        prev["update"] > m.update
+                        or (
+                            prev["update"] == m.update
+                            and (m.reply or not prev["reply"])
+                        )
+                    )
                 ):
                     continue
                 await c.execute(
@@ -495,7 +534,13 @@ async def webhook(platform: str, request: Request, background: BackgroundTasks):
                 )
                 await c.execute(
                     db.connections.insert().values(
-                        id="business", rights={**m.model_dump(), "checked": time.time()}
+                        id="business",
+                        rights={
+                            **m.model_dump(),
+                            "checked": 0
+                            if prev and not prev["reply"] and m.reply
+                            else time.time(),
+                        },
                     )
                 )
                 if not m.reply or (prev and prev["connection"] != m.connection):
@@ -503,6 +548,16 @@ async def webhook(platform: str, request: Request, background: BackgroundTasks):
                 await p.record(c, "business permissions updated")
         elif isinstance(m, providers.Withdrawal):
             async with p.gate(), db.engine.begin() as c:
+                for source in set(m.ids):
+                    key = p.tombstone(m.contact, source)
+                    if not await c.scalar(
+                        db.connections.select().where(db.connections.c.id == key)
+                    ):
+                        await c.execute(
+                            db.connections.insert().values(
+                                id=key, rights={"deleted": True}
+                            )
+                        )
                 ids = (
                     db.events.select()
                     .with_only_columns(db.events.c.id)
@@ -527,6 +582,139 @@ async def webhook(platform: str, request: Request, background: BackgroundTasks):
             if eid:
                 background.add_task(p.resume, eid)
     return {"ok": True}
+
+
+@app.post(prefix + "/recovery/{eid}/{resolution}", dependencies=protected)
+async def resolve(eid: str, resolution: Literal["confirmed", "abandon"]):
+    async with p.gate(), db.engine.begin() as c:
+        result = await c.execute(
+            db.events.update()
+            .where(db.events.c.id == eid, db.events.c.state == "uncertain")
+            .values(state=resolution)
+        )
+        if result.rowcount != 1:
+            raise HTTPException(409)
+        await c.execute(
+            db.outbox.update().where(db.outbox.c.event == eid).values(state=resolution)
+        )
+        await p.record(c, "operator " + resolution + " " + eid[:12])
+
+
+@app.post(prefix + "/privacy/expire", dependencies=protected)
+async def purge():
+    await expire()
+
+
+@app.post(prefix + "/setup/nvidia", dependencies=protected)
+async def check_model():
+    return {
+        "model": ai.cfg.nvidia_model,
+        "configured": bool(ai.cfg.nvidia_api_key.get_secret_value()),
+        "test": "local mock",
+        "sample": ai.mock("job", "recruitment"),
+    }
+
+
+@app.get(prefix + "/setup/telegram", dependencies=protected)
+async def setup_bot():
+    return {
+        "webhook": prefix + "/webhooks/telegram",
+        "secret_present": bool(ai.cfg.telegram_secret.get_secret_value()),
+        "connection_selected": bool(ai.cfg.telegram_business_id),
+        "allowed_updates": [
+            "business_connection",
+            "business_message",
+            "edited_business_message",
+            "deleted_business_messages",
+        ],
+        "delivery": "offline",
+    }
+
+
+@app.post(prefix + "/setup/instagram")
+async def instagram(sid=Depends(owner)):
+    cfg = ai.cfg
+    uri = urlsplit(cfg.instagram_redirect)
+    if (
+        not cfg.instagram_app_id.isdecimal()
+        or uri.scheme != "https"
+        or not uri.hostname
+        or uri.fragment
+        or uri.username
+    ):
+        raise HTTPException(409)
+    state = secrets.token_urlsafe(32)
+    async with db.engine.begin() as c:
+        await c.execute(
+            db.connections.insert().values(
+                id="oauth:" + digest(state),
+                rights={"session": sid, "expires": int(time.time()) + 300},
+            )
+        )
+    return {
+        "url": "https://www.instagram.com/oauth/authorize?"
+        + urlencode(
+            dict(
+                client_id=cfg.instagram_app_id,
+                redirect_uri=cfg.instagram_redirect,
+                response_type="code",
+                scope="instagram_business_basic,instagram_business_manage_messages",
+                state=state,
+            )
+        )
+    }
+
+
+class TelegramSetup(p.Strict):
+    test_chat: str = Field(pattern=r"^[1-9][0-9]{0,15}$")
+
+
+@app.post(prefix + "/setup/telegram", dependencies=protected)
+async def prepare_bot(data: TelegramSetup):
+    async with p.gate(), db.engine.begin() as c:
+        rules = await p.rules(c)
+        if rules.unknown or rules.stop or rules.platforms != ["business"]:
+            raise HTTPException(409)
+        rows = list(
+            await c.execute(
+                db.contacts.select().where(db.contacts.c.id.like("business:%"))
+            )
+        )
+        enabled = [
+            x.id
+            for x in rows
+            if not x.policy["excluded"]
+            and not x.policy["takeover"]
+            and x.policy["mode"] not in ("PAUSED", "DISABLED")
+        ]
+        if enabled != ["business:" + data.test_chat] or not await p.allowed(
+            c, enabled[0]
+        ):
+            raise HTTPException(409)
+        if next(x.policy["mode"] for x in rows if x.id == enabled[0]) != "DRAFT_ONLY":
+            raise HTTPException(409)
+        await p.record(c, "single business chat preflight")
+        return {"scope": "one draft-only chat", "registered": False, "network": False}
+
+
+class OAuthState(p.Strict):
+    state: SecretStr
+
+
+@app.post(prefix + "/setup/instagram/validate")
+async def validate_state(data: OAuthState, sid=Depends(owner)):
+    async with db.engine.begin() as c:
+        t = db.connections.c
+        r = await c.execute(
+            db.connections.delete().where(
+                t.id == "oauth:" + digest(data.state.get_secret_value()),
+                t.rights["session"].as_string() == sid,
+                t.rights["expires"].as_integer() > int(time.time()),
+            )
+        )
+        if r.rowcount != 1:
+            raise HTTPException(403)
+    return {"validated": True, "connected": False}
 
 
 if __name__ == "__main__":

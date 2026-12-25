@@ -1,3 +1,22 @@
+# SocialPilot AI · checkpoint 03
+
+Continued main 2a5119c. All provider operations remained offline. Earlier checkpoints below are historical. No new schema migration. See docs/LIVE_PLAN.md for authorization boundaries.
+
+| Area | Status | Evidence and next step |
+|---|---|---|
+| Admission and permissions | OFFLINE_VERIFIED | app/policy.py and main.py bound the open queue, skip deferred retries, preserve duplicate priority, reject late deleted events and require refresh after revocation. Test provider sequence resets before live use. |
+| Dispatch and recovery | OFFLINE_VERIFIED | Active mock attempt finishes before stop fences subsequent work. Operator confirmation or abandonment updates the ledger without replay. Web Inbox and Activity show uncertain items. Add longer stress tests and paginated recovery. |
+| Credentials | OFFLINE_VERIFIED | app/vault.py tested encryption and field substitution rejection. Private file key and external vault required for encrypted mode. Separate workload identities remain pending. |
+| Telegram and NVIDIA | OFFLINE_VERIFIED | GET and POST setup/telegram check single draft-only business scope with fixtures. POST setup/nvidia exercises local templates. Neither verifies a real token. Live transports and inference verification BLOCKED pending separate approval and adapter review. |
+| Instagram | IN_PROGRESS | Authorization URL and session-bound state replay test passed. Official callback, consent, exchange, grants and renewal pending. |
+| Retention and restore | OFFLINE_VERIFIED | SQLite snapshot, restore, overwrite refusal and expiry passed. PostgreSQL dump and restore via Docker BLOCKED. |
+| Android | IN_PROGRESS | Rule switches and platform settings added. TypeScript and Hermes export passed. Internal signing profile prepared. Signed APK and device verification BLOCKED by missing Android SDK, release credentials and unresolved audit findings. |
+| Containers and ARM64 | BLOCKED | No Docker executable or socket, no ARM64 runtime. No current image build or execution verified. |
+| Regression | OFFLINE_VERIFIED | 65 backend passed, zero failed or skipped, one dependency warning. Ruff passed. One Vitest passed, Vite built and Playwright workflow passed. PostgreSQL and Redis migration round trip, budget contention and worker cancellation passed locally. New client controls require device and targeted UI testing. |
+| Security review | IN_PROGRESS | PyJWT updated from 2.13.0 to 2.15.1. Final direct-only pip-audit and web npm audit reported zero known findings. Transitive Python audit pending. Android npm audit reported 6 high and 7 moderate package findings after non-breaking fix attempt. Upgrade and retest Expo dependencies before release. |
+
+Source changes under backend/app, backend/tests, frontend/src and mobile. Generated OpenAPI and sanitized results under docs. Keep all messaging disabled.
+
 # SocialPilot AI · checkpoint 02
 
 25 December 2026. Continued GitHub main b909cbf. The previous ledger is preserved below for historical scope. No schema migration is required for this milestone.

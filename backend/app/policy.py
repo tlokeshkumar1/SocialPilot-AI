@@ -9,8 +9,9 @@ from typing import Literal
 from weakref import WeakValueDictionary
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import text
+from sqlalchemy import func, text
 
 from . import ai, db, telegram
 from .providers import Incoming
@@ -21,6 +22,7 @@ class Strict(BaseModel):
 
 
 class Rules(Strict):
+    retention_days: int = Field(30, ge=1, le=365)
     revision: int = 0
     stop: bool = False
     unknown: bool = False
@@ -160,6 +162,10 @@ async def allowed(c, key, sent_at=None):
     return contact, r
 
 
+def tombstone(key, source):
+    return "deleted:" + hashlib.sha256(f"{key}|{source}".encode()).hexdigest()
+
+
 async def accept(m: Incoming):
     key = m.contact
     eid = hashlib.sha256((key + "|" + m.event).encode()).hexdigest()
@@ -172,6 +178,19 @@ async def accept(m: Incoming):
             .where(db.events.c.id == eid)
         ):
             return None, "duplicate"
+        if m.source_id and await c.scalar(
+            db.connections.select().where(
+                db.connections.c.id == tombstone(key, m.source_id)
+            )
+        ):
+            return None, "blocked"
+        count = await c.scalar(
+            db.events.select()
+            .with_only_columns(func.count(db.events.c.id))
+            .where(db.events.c.state.in_(["draft", "received", "queued"]))
+        )
+        if count >= ai.cfg.queue_limit:
+            raise HTTPException(503, "Queue at capacity", headers={"Retry-After": "60"})
         await c.execute(
             db.events.insert().values(
                 id=eid,

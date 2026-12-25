@@ -11,7 +11,14 @@ import {
 import * as secure from "expo-secure-store";
 const base = process.env.EXPO_PUBLIC_API_URL || "";
 type Dashboard = {
-  rules: { stop: boolean };
+  rules: {
+    stop: boolean;
+    weekends: boolean;
+    vacation: boolean;
+    unknown: boolean;
+    platforms: string[];
+    retention_days: number;
+  };
   business_status: string;
   provider: string;
   model: string;
@@ -29,6 +36,7 @@ type Dashboard = {
 };
 export default function Home() {
   const [edits, edit] = useState<Record<string, string>>({});
+  const [settings, show] = useState(false);
   const [password, set] = useState(""),
     [data, D] = useState<Dashboard>(),
     [tab, T] = useState("Inbox"),
@@ -141,6 +149,66 @@ export default function Home() {
             ))}
           </View>
           <Text>Telegram business · {data.business_status} · offline</Text>
+          <Button
+            title="Rules and connections"
+            onPress={() => show(!settings)}
+          />
+          {settings && (
+            <View style={s.card}>
+              <Text>
+                Saving cancels pending drafts. Retention{" "}
+                {data.rules.retention_days} days.
+              </Text>
+              {(["vacation", "weekends", "unknown"] as const).map((k) => (
+                <Button
+                  key={k}
+                  title={k + " · " + (data.rules[k] ? "on" : "off")}
+                  onPress={() =>
+                    Alert.alert(
+                      "Change " + k + "?",
+                      "Cancel open drafts and apply?",
+                      [
+                        { text: "Cancel" },
+                        {
+                          text: "Save",
+                          onPress: () =>
+                            run("rules", {
+                              ...data.rules,
+                              [k]: !data.rules[k],
+                            }),
+                        },
+                      ],
+                    )
+                  }
+                />
+              ))}
+              {["demo", "telegram", "business", "instagram"].map((k) => (
+                <Button
+                  key={k}
+                  title={
+                    k +
+                    " · " +
+                    (data.rules.platforms.includes(k) ? "allowed" : "blocked")
+                  }
+                  onPress={() =>
+                    Alert.alert("Change offline permission?", k, [
+                      { text: "Cancel" },
+                      {
+                        text: "Save",
+                        onPress: () =>
+                          run("rules", {
+                            ...data.rules,
+                            platforms: data.rules.platforms.includes(k)
+                              ? data.rules.platforms.filter((x) => x !== k)
+                              : [...data.rules.platforms, k],
+                          }),
+                      },
+                    ])
+                  }
+                />
+              ))}
+            </View>
+          )}
           <Button title="Refresh" onPress={() => run()} />
           {tab === "Contacts" ? (
             data.contacts.map((c) => (

@@ -436,6 +436,225 @@
           }
         }
       }
+    },
+    "/api/v1/recovery/{eid}/{resolution}": {
+      "post": {
+        "summary": "Resolve",
+        "operationId": "resolve_api_v1_recovery__eid___resolution__post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "eid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Eid"
+            }
+          },
+          {
+            "name": "resolution",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "confirmed",
+                "abandon"
+              ],
+              "type": "string",
+              "title": "Resolution"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/privacy/expire": {
+      "post": {
+        "summary": "Purge",
+        "operationId": "purge_api_v1_privacy_expire_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/setup/nvidia": {
+      "post": {
+        "summary": "Check Model",
+        "operationId": "check_model_api_v1_setup_nvidia_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/setup/telegram": {
+      "get": {
+        "summary": "Setup Bot",
+        "operationId": "setup_bot_api_v1_setup_telegram_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Prepare Bot",
+        "operationId": "prepare_bot_api_v1_setup_telegram_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelegramSetup"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/setup/instagram": {
+      "post": {
+        "summary": "Instagram",
+        "operationId": "instagram_api_v1_setup_instagram_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/setup/instagram/validate": {
+      "post": {
+        "summary": "Validate State",
+        "operationId": "validate_state_api_v1_setup_instagram_validate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthState"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -586,6 +805,22 @@
         ],
         "title": "Incoming"
       },
+      "OAuthState": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "format": "password",
+            "title": "State",
+            "writeOnly": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "title": "OAuthState"
+      },
       "Password": {
         "properties": {
           "password": {
@@ -622,6 +857,13 @@
       },
       "Rules": {
         "properties": {
+          "retention_days": {
+            "type": "integer",
+            "maximum": 365.0,
+            "minimum": 1.0,
+            "title": "Retention Days",
+            "default": 30
+          },
           "revision": {
             "type": "integer",
             "title": "Revision",
@@ -696,6 +938,21 @@
         "additionalProperties": false,
         "type": "object",
         "title": "Rules"
+      },
+      "TelegramSetup": {
+        "properties": {
+          "test_chat": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,15}$",
+            "title": "Test Chat"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "test_chat"
+        ],
+        "title": "TelegramSetup"
       },
       "ValidationError": {
         "properties": {
