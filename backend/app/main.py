@@ -8,13 +8,13 @@ from typing import Literal
 
 import jwt
 from argon2 import PasswordHasher
-from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, WebSocket
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.security import HTTPBearer
 from pydantic import Field, SecretStr
 
-from . import ai, db, providers
+from . import ai, db, providers, telegram
 from . import policy as p
 
 
@@ -23,6 +23,8 @@ async def lifespan(app):
     if db.engine.dialect.name == "sqlite":
         async with db.engine.begin() as c:
             await c.run_sync(db.meta.create_all)
+    if ai.cfg.llm_provider == "mock":
+        await drain()
     yield
     await db.engine.dispose()
 
@@ -184,7 +186,24 @@ async def dashboard():
             return (await c.execute(q)).mappings().all()
 
         cfg = ai.cfg
+        rights = (
+            await c.scalar(
+                db.connections.select()
+                .with_only_columns(db.connections.c.rights)
+                .where(db.connections.c.id == "business")
+            )
+            or {}
+        )
         return dict(
+            business_status=(
+                "offline"
+                if not rights
+                else "revoked"
+                if not rights["reply"]
+                else "stale"
+                if time.time() - rights.get("checked", 0) >= 300
+                else "fixture authorized"
+            ),
             rules=await p.rules(c),
             contacts=await rows(db.contacts.select()),
             events=await rows(
@@ -228,11 +247,13 @@ async def updates(ws: WebSocket):
             pass
 
 
-async def cancel(c, key=None):
-    q = db.events.update().where(db.events.c.state.in_(["draft", "queued"]))
+async def cancel(c, key=None, business=False):
+    q = db.events.update().where(db.events.c.state.in_(["received", "draft", "queued"]))
+    if business:
+        q = q.where(db.events.c.contact.like("business:%"))
     if key:
         q = q.where(db.events.c.contact == key)
-    await c.execute(q.values(state="cancelled"))
+    await c.execute(q.values(state="cancelled", body={}))
     await c.execute(
         db.outbox.update()
         .where(
@@ -249,7 +270,7 @@ async def cancel(c, key=None):
 
 @app.post(prefix + "/rules", dependencies=protected)
 async def rules(data: p.Rules):
-    async with p.lock, db.engine.begin() as c:
+    async with p.gate(), db.engine.begin() as c:
         current = await p.rules(c)
         if data.revision != current.revision:
             raise HTTPException(409)
@@ -265,7 +286,7 @@ async def rules(data: p.Rules):
 
 @app.post(prefix + "/automation/emergency-stop", dependencies=protected)
 async def stop():
-    async with p.lock, db.engine.begin() as c:
+    async with p.gate(), db.engine.begin() as c:
         r = await p.rules(c)
         r.stop = True
         r.revision += 1
@@ -284,7 +305,7 @@ async def contact(key: str, data: p.Contact):
         providers.Incoming(event="1", contact=key, text="1")
     except ValueError:
         raise HTTPException(422)
-    async with p.lock, db.engine.begin() as c:
+    async with p.gate(), db.engine.begin() as c:
         existing = await c.scalar(
             db.contacts.select()
             .with_only_columns(db.contacts.c.policy)
@@ -323,7 +344,7 @@ class Decision(p.Strict):
 
 @app.post(prefix + "/approvals/{eid}", dependencies=protected)
 async def decide(eid: str, data: Decision):
-    async with p.lock, db.engine.begin() as c:
+    async with p.gate(), db.engine.begin() as c:
         row = (
             await c.execute(
                 db.events.select().where(
@@ -331,8 +352,16 @@ async def decide(eid: str, data: Decision):
                 )
             )
         ).first()
-        if not row or not await p.allowed(c, row.contact):
+        if not row:
             raise HTTPException(409)
+        if not await p.allowed(c, row.contact, row.body.get("sent_at", 0)):
+            # Commit a failed refresh and invalidate this draft before reporting conflict.
+            await c.execute(
+                db.events.update()
+                .where(db.events.c.id == eid)
+                .values(state="cancelled", body={})
+            )
+            return JSONResponse({"detail": "Permission expired"}, 409)
         body = row.body
         state = "ignore" if data.action == "ignore" else "rejected"
         if data.action == "approve":
@@ -352,26 +381,79 @@ async def decide(eid: str, data: Decision):
 
 
 async def drain():
-    async with p.lock, db.engine.begin() as c:
-        for row in await c.execute(
-            db.events.select().where(db.events.c.state == "queued").with_for_update()
-        ):
-            ok = await p.allowed(c, row.contact)
-            state = "approved" if ok else "cancelled"
-            await c.execute(
-                db.outbox.update()
-                .where(db.outbox.c.event == row.id)
-                .values(state="simulated" if ok else state)
-            )
-            await c.execute(
-                db.events.update().where(db.events.c.id == row.id).values(state=state)
-            )
-            await p.record(c, "dry run" if ok else state)
+    await p.recover()
+    async with db.engine.connect() as c:
+        ids = list(
+            (
+                await c.execute(
+                    db.events.select()
+                    .with_only_columns(db.events.c.id)
+                    .where(db.events.c.state == "queued")
+                    .order_by(db.events.c.created)
+                    .limit(100)
+                )
+            ).scalars()
+        )
+    for eid in ids:
+        async with p.gate():
+            async with db.engine.begin() as c:
+                row = (
+                    await c.execute(
+                        db.events.select().where(
+                            db.events.c.id == eid, db.events.c.state == "queued"
+                        )
+                    )
+                ).first()
+                if not row:
+                    continue
+                entry = (
+                    await c.execute(db.outbox.select().where(db.outbox.c.event == eid))
+                ).first()
+                if not entry:
+                    continue
+                body = row.body
+                if entry.state == "dispatching":
+                    outcome = "uncertain"
+                elif entry.state != "pending":
+                    continue
+                elif not await p.allowed(c, row.contact, body.get("sent_at", 0)):
+                    outcome = "cancelled"
+                elif body.get("next_attempt", 0) > time.time():
+                    continue
+                else:
+                    outcome = "dispatching"
+                    body["attempts"] = body.get("attempts", 0) + 1
+                    await c.execute(
+                        db.outbox.update()
+                        .where(db.outbox.c.event == eid)
+                        .values(state=outcome)
+                    )
+            # A crash after this commit is ambiguous. Never replay it automatically.
+            if outcome == "dispatching":
+                outcome, due = await telegram.bot.send(
+                    row.contact, body["reply"], ai.cfg.telegram_business_id
+                )
+                if outcome == "retry":
+                    body["next_attempt"] = due
+                    outcome = "pending" if body["attempts"] < 3 else "failed"
+            state = {"simulated": "approved", "pending": "queued"}.get(outcome, outcome)
+            async with db.engine.begin() as c:
+                await c.execute(
+                    db.outbox.update()
+                    .where(db.outbox.c.event == eid)
+                    .values(state=outcome)
+                )
+                await c.execute(
+                    db.events.update()
+                    .where(db.events.c.id == eid)
+                    .values(state=state, body=body)
+                )
+                await p.record(c, "dry run" if outcome == "simulated" else outcome)
 
 
 @app.delete(prefix + "/privacy/history", dependencies=protected)
 async def delete():
-    async with p.lock, db.engine.begin() as c:
+    async with p.gate(), db.engine.begin() as c:
         await c.execute(db.outbox.delete())
         await c.execute(db.events.delete())
         await p.record(c, "history erased")
@@ -389,32 +471,61 @@ async def challenge(request: Request):
 
 
 @app.post(prefix + "/webhooks/{platform}")
-async def webhook(platform: str, request: Request):
+async def webhook(platform: str, request: Request, background: BackgroundTasks):
     try:
         messages = providers.parse(platform, await request.body(), request.headers)
     except (ValueError, KeyError, AttributeError, TypeError):
         raise HTTPException(400) from None
     for m in messages:
         if isinstance(m, providers.Connection):
-            async with p.lock, db.engine.begin() as c:
+            async with p.gate(), db.engine.begin() as c:
                 prev = await c.scalar(
                     db.connections.select()
                     .with_only_columns(db.connections.c.rights)
                     .where(db.connections.c.id == "business")
                 )
-                if prev and prev["update"] >= m.update:
+                if (
+                    prev
+                    and prev["connection"] == m.connection
+                    and prev["update"] >= m.update
+                ):
                     continue
                 await c.execute(
                     db.connections.delete().where(db.connections.c.id == "business")
                 )
                 await c.execute(
-                    db.connections.insert().values(id="business", rights=m.model_dump())
+                    db.connections.insert().values(
+                        id="business", rights={**m.model_dump(), "checked": time.time()}
+                    )
                 )
-                if not m.reply:
-                    await cancel(c)
+                if not m.reply or (prev and prev["connection"] != m.connection):
+                    await cancel(c, business=True)
                 await p.record(c, "business permissions updated")
+        elif isinstance(m, providers.Withdrawal):
+            async with p.gate(), db.engine.begin() as c:
+                ids = (
+                    db.events.select()
+                    .with_only_columns(db.events.c.id)
+                    .where(
+                        db.events.c.contact == m.contact,
+                        db.events.c.body["source_id"].as_integer().in_(m.ids),
+                    )
+                )
+                await c.execute(
+                    db.outbox.update()
+                    .where(db.outbox.c.event.in_(ids), db.outbox.c.state == "pending")
+                    .values(state="cancelled")
+                )
+                await c.execute(
+                    db.events.update()
+                    .where(db.events.c.id.in_(ids))
+                    .values(state="withdrawn", body={})
+                )
+                await p.record(c, "business message withdrawn")
         else:
-            await p.process(m)
+            eid, _ = await p.accept(m)
+            if eid:
+                background.add_task(p.resume, eid)
     return {"ok": True}
 
 

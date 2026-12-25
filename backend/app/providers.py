@@ -14,7 +14,14 @@ class Connection(BaseModel):
     update: int
 
 
+class Withdrawal(BaseModel):
+    contact: str
+    ids: list[int]
+
+
 class Incoming(BaseModel):
+    source_id: int = 0
+    sent_at: int = 0
     event: str = Field(pattern=r"^[\w.:-]{1,160}$")
     contact: str = Field(
         pattern=r"^(demo|telegram|business|instagram):[a-zA-Z0-9_-]{1,80}$"
@@ -51,6 +58,21 @@ def parse(platform, raw, h):
                     update=obj["update_id"],
                 )
             ]
+        # Never draft from an edited message without a fresh owner review.
+        changed = obj.get("deleted_business_messages") or obj.get(
+            "edited_business_message"
+        )
+        if changed:
+            verify(cfg.telegram_business_id, changed["business_connection_id"])
+            chat = changed["chat"]
+            if chat["type"] != "private":
+                return []
+            ids = (
+                changed["message_ids"]
+                if "message_ids" in changed
+                else [changed["message_id"]]
+            )
+            return [Withdrawal(contact=f"business:{chat['id']}", ids=ids)]
         msg = obj.get("business_message") or obj.get("message")
         if (
             not msg
@@ -61,6 +83,10 @@ def parse(platform, raw, h):
             return []
         if msg["chat"]["id"] != msg["from"]["id"]:
             return []
+        if msg.get("sender_business_bot") or msg.get("via_bot"):
+            return []
+        if "business_connection_id" in msg and "business_message" not in obj:
+            return []
         kind = "telegram"
         if "business_message" in obj:
             verify(cfg.telegram_business_id, msg["business_connection_id"])
@@ -68,6 +94,8 @@ def parse(platform, raw, h):
         return [
             Incoming(
                 event=str(obj["update_id"]),
+                sent_at=msg.get("date", 0),
+                source_id=msg.get("message_id", 0),
                 contact=f"{kind}:{msg['chat']['id']}",
                 text=msg["text"],
             )

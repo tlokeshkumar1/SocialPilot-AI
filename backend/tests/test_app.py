@@ -2,6 +2,7 @@ import asyncio
 import hmac
 import json
 import secrets
+import time
 from unittest.mock import AsyncMock, Mock
 
 import httpx
@@ -324,6 +325,7 @@ async def test_business(api, monkeypatch):
 
     msg = {
         "business_connection_id": "fixture",
+        "date": int(time.time()),
         "chat": {"id": 42, "type": "private"},
         "from": {"id": 42},
         "text": "job",
@@ -373,3 +375,194 @@ async def test_no_access(api):
     for route in ["dashboard", "openapi.json"]:
         assert (await api.get(route)).status_code in (401, 403)
     assert (await api.post("automation/emergency-stop")).status_code in (401, 403)
+
+
+async def test_recover_after_restart(api, monkeypatch):
+    await allow(api)
+    data = providers.Incoming(**msg())
+    eid, status = await p.accept(data)
+    assert status == "received"
+    await db.engine.dispose()
+    spy = Mock(wraps=ai.mock)
+    monkeypatch.setattr(ai, "mock", spy)
+    await asyncio.gather(p.recover(), p.resume(eid), p.process(data))
+    spy.assert_called_once()
+    assert [e["state"] for e in (await dash(api))["events"]] == ["draft"]
+
+
+@pytest.mark.parametrize(
+    "path,payload",
+    [("contacts/demo:1", {"excluded": True}), ("automation/emergency-stop", {})],
+)
+async def test_concurrent_fence(api, monkeypatch, path, payload):
+    await allow(api)
+    await p.accept(providers.Incoming(**msg()))
+    spy = Mock(side_effect=AssertionError)
+    monkeypatch.setattr(ai, "mock", spy)
+    async with p.gate():
+        change = asyncio.create_task(api.post(path, json=payload))
+        for _ in range(100):
+            if p.loop_lock()._waiters:
+                break
+            await asyncio.sleep(0.001)
+        assert p.loop_lock()._waiters
+        resume = asyncio.create_task(p.recover())
+    result, _ = await asyncio.gather(change, resume)
+    assert result.status_code == 200
+    spy.assert_not_called()
+    row = (await dash(api))["events"][0]
+    assert row["state"] == "cancelled" and not row["body"]
+
+
+@pytest.mark.parametrize("result", ["retry", "timeout", "crash", "denied", "success"])
+async def test_outbound(api, monkeypatch, result):
+    await api.post("rules", json={"platforms": ["telegram"], "unknown": True})
+    await p.process(providers.Incoming(contact="telegram:12", text="hi", event="42"))
+    eid = (await dash(api))["events"][0]["id"]
+    calls = []
+
+    def handler(req):
+        calls.append(json.loads(req.content))
+        if result == "retry":
+            return httpx.Response(
+                429, json={"error_code": 429, "parameters": {"retry_after": 30}}
+            )
+        if result == "timeout":
+            raise httpx.ReadTimeout("unconfirmed")
+        if result == "crash":
+            raise RuntimeError
+        if result == "denied":
+            return httpx.Response(403, json={"ok": False})
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 95}})
+
+    monkeypatch.setattr(a.telegram, "bot", a.telegram.OfflineBot(handler))
+    if result == "crash":
+        with pytest.raises(RuntimeError):
+            await a.decide(eid, a.Decision(action="approve"))
+    else:
+        await a.decide(eid, a.Decision(action="approve"))
+    await asyncio.gather(a.drain(), a.drain())
+    assert len(calls) == 1 and calls[0]["chat_id"] == 12
+    state = (await dash(api))["events"][0]["state"]
+    assert state == {"retry": "queued", "success": "approved", "denied": "denied"}.get(
+        result, "uncertain"
+    )
+    if result == "retry":
+        await api.post("automation/emergency-stop")
+        await a.drain()
+        assert (
+            len(calls) == 1 and (await dash(api))["events"][0]["state"] == "cancelled"
+        )
+
+
+@pytest.mark.parametrize(
+    "granted,age,expected",
+    [(True, 1, "draft"), (False, 1, "blocked"), (True, 86401, "blocked")],
+)
+async def test_refresh_and_window(api, monkeypatch, granted, age, expected):
+    await api.post("rules", json={"platforms": ["business"], "unknown": True})
+    monkeypatch.setattr(ai.cfg, "telegram_business_id", "test")
+    async with db.engine.begin() as c:
+        await c.execute(
+            db.connections.insert().values(
+                id="business",
+                rights={"connection": "test", "reply": True, "update": 1, "checked": 0},
+            )
+        )
+    calls = []
+
+    def handler(req):
+        method = req.url.path.split("/")[-1]
+        calls.append(method)
+        return httpx.Response(
+            200,
+            json={
+                "ok": True,
+                "result": {
+                    "getMe": {"is_bot": True, "can_connect_to_business": True},
+                    "getBusinessConnection": {
+                        "id": "test",
+                        "is_enabled": True,
+                        "rights": {"can_reply": granted},
+                    },
+                    "sendMessage": {"message_id": 4},
+                }[method],
+            },
+        )
+
+    monkeypatch.setattr(a.telegram, "bot", a.telegram.OfflineBot(handler))
+    event = providers.Incoming(
+        event="123", contact="business:1", sent_at=int(time.time()) - age, text="hello"
+    )
+    assert await p.process(event) == expected
+    if expected == "draft":
+        await a.decide(
+            (await dash(api))["events"][0]["id"], a.Decision(action="approve")
+        )
+        assert calls == ["getMe", "getBusinessConnection", "sendMessage"]
+    elif age > 86400:
+        assert not calls
+    else:
+        assert (await dash(api))["business_status"] == "revoked"
+
+
+@pytest.mark.parametrize(
+    "kind", ["edited_business_message", "deleted_business_messages"]
+)
+async def test_withdrawal(api, monkeypatch, kind):
+    secret = secrets.token_hex()
+    monkeypatch.setattr(ai.cfg, "telegram_secret", ai.SecretStr(secret))
+    monkeypatch.setattr(ai.cfg, "telegram_business_id", "fixture")
+    await api.post("rules", json={"platforms": ["business"], "unknown": True})
+
+    async def post(i, event):
+        assert (
+            await api.post(
+                "webhooks/telegram",
+                headers={"x-telegram-bot-api-secret-token": secret},
+                json={"update_id": i, **event},
+            )
+        ).status_code == 200
+
+    await post(
+        1,
+        {
+            "business_connection": {
+                "id": "fixture",
+                "is_enabled": True,
+                "rights": {"can_reply": True},
+            }
+        },
+    )
+    base = {"business_connection_id": "fixture", "chat": {"type": "private", "id": 33}}
+    await post(
+        2,
+        {
+            "business_message": {
+                **base,
+                "from": {"id": 33},
+                "date": int(time.time()),
+                "message_id": 7,
+                "text": "hello",
+            }
+        },
+    )
+    eid = (await dash(api))["events"][0]["id"]
+    await post(
+        3,
+        {
+            kind: {
+                **base,
+                **(
+                    {"message_id": 7}
+                    if kind.startswith("edited")
+                    else {"message_ids": [7]}
+                ),
+            }
+        },
+    )
+    row = (await dash(api))["events"][0]
+    assert row["state"] == "withdrawn" and row["body"] == {}
+    assert (
+        await api.post("approvals/" + eid, json={"action": "approve"})
+    ).status_code == 409

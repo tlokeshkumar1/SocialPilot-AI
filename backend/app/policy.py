@@ -1,14 +1,18 @@
 import asyncio
 import hashlib
 import re
+import time
 import uuid
+from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Literal
+from weakref import WeakValueDictionary
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import text
 
-from . import ai, db
+from . import ai, db, telegram
 from .providers import Incoming
 
 
@@ -57,8 +61,27 @@ class Contact(Strict):
     summary: str = Field("", max_length=320)
 
 
-lock = asyncio.Lock()
+_locks = WeakValueDictionary()
+
+
+def loop_lock():
+    # Dramatiq uses asyncio.run for each job. Do not keep a closed loop alive.
+    return _locks.setdefault(asyncio.get_running_loop(), asyncio.Lock())
+
+
 nim = ai.Nim(ai.cfg)
+
+
+@asynccontextmanager
+async def gate():
+    # The separate transaction holds the advisory lock across durable commits.
+    async with loop_lock():
+        if db.engine.dialect.name == "postgresql":
+            async with db.engine.begin() as guard:
+                await guard.execute(text("SELECT pg_advisory_xact_lock(74295132)"))
+                yield
+        else:
+            yield
 
 
 async def record(c, action):
@@ -80,19 +103,7 @@ async def rules(c):
     )
 
 
-async def allowed(c, key):
-    if key.startswith("business:"):
-        rights = await c.scalar(
-            db.connections.select()
-            .with_only_columns(db.connections.c.rights)
-            .where(db.connections.c.id == "business")
-        )
-        if (
-            not rights
-            or not rights["reply"]
-            or rights["connection"] != ai.cfg.telegram_business_id
-        ):
-            return
+async def allowed(c, key, sent_at=None):
     r = await rules(c)
     p = await c.scalar(
         db.contacts.select()
@@ -119,24 +130,104 @@ async def allowed(c, key):
         or local.timestamp() < contact.pause_until
     ):
         return
+    if key.startswith("business:"):
+        rights = await c.scalar(
+            db.connections.select()
+            .with_only_columns(db.connections.c.rights)
+            .where(db.connections.c.id == "business")
+        )
+        if (
+            not rights
+            or not rights["reply"]
+            or rights["connection"] != ai.cfg.telegram_business_id
+        ):
+            return
+        if sent_at is not None and not 0 <= time.time() - sent_at < 86400:
+            return
+        if time.time() - rights.get("checked", 0) >= 300:
+            granted = await telegram.bot.refresh(rights["connection"])
+            rights.update(reply=granted, checked=time.time())
+            await c.execute(
+                db.connections.update()
+                .where(db.connections.c.id == "business")
+                .values(rights=rights)
+            )
+            await record(
+                c, "business refreshed" if granted else "business refresh denied"
+            )
+            if not granted:
+                return
     return contact, r
 
 
-async def process(m: Incoming):
-    # One owner and one ASGI process. Serialize policy edits with inference.
+async def accept(m: Incoming):
     key = m.contact
     eid = hashlib.sha256((key + "|" + m.event).encode()).hexdigest()
-    async with lock:
+    async with gate(), db.engine.begin() as c:
+        if not await allowed(c, key, m.sent_at):
+            return None, "blocked"
+        if await c.scalar(
+            db.events.select()
+            .with_only_columns(db.events.c.id)
+            .where(db.events.c.id == eid)
+        ):
+            return None, "duplicate"
+        await c.execute(
+            db.events.insert().values(
+                id=eid,
+                contact=key,
+                created=db.now(),
+                state="received",
+                body={"text": m.text, "sent_at": m.sent_at, "source_id": m.source_id},
+            )
+        )
+    return eid, "received"
+
+
+async def process(m: Incoming):
+    eid, status = await accept(m)
+    return await resume(eid) if eid else status
+
+
+async def recover():
+    async with db.engine.connect() as c:
+        ids = list(
+            (
+                await c.execute(
+                    db.events.select()
+                    .with_only_columns(db.events.c.id)
+                    .where(db.events.c.state == "received")
+                    .order_by(db.events.c.created)
+                    .limit(50)
+                )
+            ).scalars()
+        )
+    for eid in ids:
+        await resume(eid)
+
+
+async def resume(eid):
+    async with gate():
         async with db.engine.begin() as c:
-            choice = await allowed(c, key)
-            if not choice:
-                return "blocked"
-            if await c.scalar(
-                db.events.select()
-                .with_only_columns(db.events.c.id)
-                .where(db.events.c.id == eid)
-            ):
+            row = (
+                await c.execute(
+                    db.events.select().where(
+                        db.events.c.id == eid, db.events.c.state == "received"
+                    )
+                )
+            ).first()
+            if not row:
                 return "duplicate"
+            key = row.contact
+            m = Incoming(event=eid, contact=key, **row.body)
+            choice = await allowed(c, key, m.sent_at)
+            if not choice:
+                await c.execute(
+                    db.events.update()
+                    .where(db.events.c.id == eid)
+                    .values(state="cancelled", body={})
+                )
+                return "blocked"
             p, r = choice
             kind = ai.classify(m.text)
             state = "draft"
@@ -155,7 +246,12 @@ async def process(m: Incoming):
                 history = [
                     row.body.get("reply", "")[:120] for row in await c.execute(q)
                 ]
-        body = {"intent": kind, "text": m.text[:800]}
+        body = {
+            "source_id": m.source_id,
+            "sent_at": m.sent_at,
+            "intent": kind,
+            "text": m.text[:800],
+        }
         if state == "draft":
             try:
                 if ai.cfg.llm_provider == "mock":
@@ -197,12 +293,12 @@ async def process(m: Incoming):
         if state != "draft":
             body.pop("reply", None)
         async with db.engine.begin() as c:
-            if not await allowed(c, key):
-                return "blocked"
+            if not await allowed(c, key, m.sent_at):
+                state, body = "cancelled", {}
             await c.execute(
-                db.events.insert().values(
-                    id=eid, contact=key, created=db.now(), state=state, body=body
-                )
+                db.events.update()
+                .where(db.events.c.id == eid, db.events.c.state == "received")
+                .values(state=state, body=body)
             )
             await record(c, state)
         return state

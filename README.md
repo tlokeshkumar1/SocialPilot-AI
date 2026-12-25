@@ -48,8 +48,12 @@ docker compose exec api python -m app.main
 docker compose ps
 ```
 
-Open http://127.0.0.1:8080 locally. The dev override adds a loopback API port with docker compose -f compose.yaml -f compose.dev.yaml up -d --build. The API runs migrations before startup. Caddy serves the built SPA. PostgreSQL and Redis have no host port mappings. The worker reconciles pending simulated outcomes once per minute. Compose hardcodes mock inference. Stop with docker compose down. Preserve volumes. No public production command is approved. Before internet access validate image builds on the target, install trusted TLS at the edge, disable proxy access logs containing credentials, limit requests and review the gates in the tracker.
+Open http://127.0.0.1:8080 locally. The dev override adds a loopback API port with docker compose -f compose.yaml -f compose.dev.yaml up -d --build. The API runs migrations before startup. Caddy serves the built SPA. PostgreSQL and Redis have no host port mappings. The worker recovers unfinished inbound events and reconciles simulated deliveries once per minute. Compose hardcodes mock inference. Stop with docker compose down. Preserve volumes. No public production command is approved. Before internet access validate image builds on the target, install trusted TLS at the edge, disable proxy access logs containing credentials, limit requests and review the gates in the tracker.
 
 ## Backup and restoration
 
 Run sh scripts/backup.sh with the Compose database running. Encrypt the dump before copying it off host. Run sh scripts/restore.sh pilot-TIMESTAMP.bak to restore into a new pilot_restore database. It refuses an existing destination and deletes restored sessions. Check owner, event counts, schema revision and policy values on a separate isolated stack before cutover. Leave messaging off and invalidate queued work. Never replace an active database without a tested rollback and authorization. Redis is a disposable scheduler queue. For local SQLite, stop the API before copying backend/pilot.db and any sidecar files to private encrypted storage. Never commit a backup.
+
+## Checkpoint 02
+
+Webhook intake persists eligible events before background processing. Mock startup also recovers unfinished work. On SQLite keep the worker off and use a single API process. Use PostgreSQL for separate workers. Check Activity for uncertain delivery outcomes. Never manually retry without checking the original attempt first. Telegram connected-business requests use an offline Bot API simulator. See docs/IMPLEMENTATION_TRACKER.md for verified scope and remaining gates.

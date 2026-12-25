@@ -12,6 +12,7 @@ import * as secure from "expo-secure-store";
 const base = process.env.EXPO_PUBLIC_API_URL || "";
 type Dashboard = {
   rules: { stop: boolean };
+  business_status: string;
   provider: string;
   model: string;
   contacts: {
@@ -27,6 +28,7 @@ type Dashboard = {
   usage: { id: string; attempts: number }[];
 };
 export default function Home() {
+  const [edits, edit] = useState<Record<string, string>>({});
   const [password, set] = useState(""),
     [data, D] = useState<Dashboard>(),
     [tab, T] = useState("Inbox"),
@@ -78,6 +80,7 @@ export default function Home() {
     } finally {
       if (path === "auth/logout") {
         D(undefined);
+        edit({});
         await secure.deleteItemAsync("refresh");
         await secure.deleteItemAsync("access");
       }
@@ -137,6 +140,7 @@ export default function Home() {
               />
             ))}
           </View>
+          <Text>Telegram business · {data.business_status} · offline</Text>
           <Button title="Refresh" onPress={() => run()} />
           {tab === "Contacts" ? (
             data.contacts.map((c) => (
@@ -190,13 +194,29 @@ export default function Home() {
                   <Text>
                     {e.body.intent} · {e.body.text}
                   </Text>
-                  <Text>{e.body.reply}</Text>
+                  {e.state !== "draft" && <Text>{e.body.reply}</Text>}
+                  {e.state === "uncertain" && (
+                    <Text>Outcome unknown. Do not resend automatically.</Text>
+                  )}
                   {e.state === "draft" && (
                     <>
+                      <TextInput
+                        accessibilityLabel="Edit proposed reply"
+                        multiline
+                        maxLength={800}
+                        value={edits[e.id] ?? e.body.reply}
+                        onChangeText={(text) =>
+                          edit((prev) => ({ ...prev, [e.id]: text }))
+                        }
+                      />
                       <Button
+                        disabled={!(edits[e.id] ?? e.body.reply).trim()}
                         title="Approve dry run"
                         onPress={() =>
-                          run("approvals/" + e.id, { action: "approve" })
+                          run("approvals/" + e.id, {
+                            action: "approve",
+                            reply: edits[e.id] ?? e.body.reply,
+                          })
                         }
                       />
                       <Button

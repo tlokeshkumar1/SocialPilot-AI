@@ -1,4 +1,25 @@
-# SocialPilot AI · checkpoint 01
+# SocialPilot AI · checkpoint 02
+
+25 December 2026. Continued GitHub main b909cbf. The previous ledger is preserved below for historical scope. No schema migration is required for this milestone.
+
+| Scope | Status | Changes and acceptance evidence | Remaining work |
+|---|---|---|---|
+| Durable intake | OFFLINE_VERIFIED | backend/app/policy.py and main.py commit received events before background processing. Mock startup and worker drain resume unfinished work. Duplicate submissions and concurrent recovery produce one stored draft. | Simulate extended outages and add retention. Generation can be repeated after an interrupted inference. |
+| Permissions | OFFLINE_VERIFIED | Loop-scoped local locks and PostgreSQL transaction advisory lock serialize writes and dispatch. Independent Python processes tested for mutual exclusion. Queued cancellation, stop and exclusion race fixtures passed. | SQLite supports one process. Stop waits behind an active operation. One authorization domain only. |
+| Telegram connected bot | IN_PROGRESS | app/providers.py and telegram.py handle grants, revocations, edits, deletions, bot echoes, five-minute rights freshness and a conservative 24-hour message window. Mock getMe, getBusinessConnection and sendMessage exercised. | No real token or network transport. Verify official onboarding, identity, update ID reset after inactivity, external permission changes and actual responses before separately authorizing live operation. Other providers have no new refresh adapter. |
+| Simulated outbox | OFFLINE_VERIFIED | Commit dispatching before the mock call. A confirmed 429 with a bounded retry interval can schedule at most three attempts. Ambiguous results and interrupted sends require review. Permission is rechecked before retries. | No live delivery guarantee. Add operational reconciliation for uncertain outcomes and queue saturation tests. |
+| Web and Android | IN_PROGRESS | frontend/src/main.tsx displays rights, retry timing and uncertain outcomes. mobile/app/index.tsx adds draft editing and business state. Web Vitest 1 passed, TypeScript and Vite build passed, Playwright browser workflow passed. Android type check and offline Hermes export passed. | Test native installation, edited approvals on device and specific warning screens. No APK. |
+| Deployment | IN_PROGRESS | Checksum-verified Compose 2.39.4 validated base and dev configurations with linux/amd64 and linux/arm64 defaults. pip resolved 40 binary or universal wheels for CPython 3.12 Linux AArch64. | No Docker daemon. Build and run both image sets, check health and restore on ARM64. |
+| Live gates | BLOCKED | No actual messaging or NVIDIA inference. No deployment. | Require separate approval for live testing and public deployment. |
+
+## Checkpoint 02 regression
+
+- backend/tests/test_app.py passed 57 tests with zero failures or skips. Ruff passed. Four earlier concurrency failures exposed a lock bound to a previous event loop and were fixed before the final run.
+- PostgreSQL 19 and Redis 6.2 loopback probes passed migration upgrade and downgrade, 200 successful reservations from 225 attempts, Dramatiq cancellation of an unauthorized queued event and an independent-process advisory lock check. Temporary services were stopped.
+- docs/openapi.json regenerated. The source tree still defaults to mock, openai/gpt-oss-20b, disabled automation and dry run.
+- Next checkpoint should test queue saturation, stale and out-of-order withdrawals, operator recovery and provider credential isolation before any authorized integration test.
+
+## Historical checkpoint 01
 
 25 December 2026. Recovery unsuccessful. Workspace and saved materials contained the two project specifications. No recoverable SocialPilot source tree, GitHub repository or implementation tracker was located. This repository starts fresh. All files listed are new. No live verification, remote push or deployment.
 

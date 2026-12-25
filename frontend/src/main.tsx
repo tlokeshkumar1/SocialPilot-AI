@@ -94,10 +94,13 @@ type Entry = {
     reply: string;
     language: string;
     risk_level: string;
+    attempts?: number;
+    next_attempt?: number;
     confidence: number;
   };
 };
 type Data = {
+  business_status: string;
   contacts: { id: string; policy: Policy }[];
   events: Entry[];
   audit: { id: string; created: string; action: string }[];
@@ -202,6 +205,20 @@ export function App() {
         <article key={e.id}>
           <div className="row">
             <b>{e.contact}</b>
+            {e.state === "uncertain" && (
+              <small>
+                Outcome unknown. Check the provider before retrying.
+              </small>
+            )}
+            {e.state === "queued" && (
+              <small>
+                Attempts {e.body.attempts ?? 0}{" "}
+                {e.body.next_attempt
+                  ? " · Retry after " +
+                    local(new Date(e.body.next_attempt * 1000).toISOString())
+                  : ""}
+              </small>
+            )}
             <span>{e.state}</span>
           </div>
           <small>
@@ -565,14 +582,20 @@ export function App() {
         {page === "Connections" &&
           [
             "Telegram · private bot chats",
-            "Telegram · connected business",
+            "Telegram · connected business · " + d.business_status,
             "Instagram · professional",
             "WhatsApp · eligibility blocked",
           ].map((x) => <article key={x}>{x} · Offline</article>)}
         {page === "Activity" && (
           <>
             <h2>Needs attention</h2>
-            {list(d.events.filter((e) => ["flag", "error"].includes(e.state)))}
+            {list(
+              d.events.filter((e) =>
+                ["flag", "error", "uncertain", "denied", "failed"].includes(
+                  e.state,
+                ),
+              ),
+            )}
             <h2>Audit trail</h2>
             {d.audit.map((x) => (
               <p key={x.id}>

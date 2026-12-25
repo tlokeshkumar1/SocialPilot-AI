@@ -551,6 +551,16 @@
       },
       "Incoming": {
         "properties": {
+          "source_id": {
+            "type": "integer",
+            "title": "Source Id",
+            "default": 0
+          },
+          "sent_at": {
+            "type": "integer",
+            "title": "Sent At",
+            "default": 0
+          },
           "event": {
             "type": "string",
             "pattern": "^[\\w.:-]{1,160}$",
