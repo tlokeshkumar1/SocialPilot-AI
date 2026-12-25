@@ -1,0 +1,1 @@
+{"expo":{"name":"SocialPilot AI","slug":"socialpilot-ai","scheme":"socialpilot","plugins":["expo-router","expo-secure-store"],"android":{"package":"app.socialpilot.control","allowBackup":false}}}

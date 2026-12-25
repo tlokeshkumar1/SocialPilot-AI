@@ -1,0 +1,623 @@
+import React, { useState } from "react";
+import { createRoot } from "react-dom/client";
+import { BrowserRouter, NavLink, useLocation } from "react-router-dom";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/react-query";
+import {
+  Orbit,
+  Inbox,
+  Users,
+  Shield,
+  Activity,
+  Settings,
+  LayoutDashboard,
+  OctagonPause,
+  CheckCheck,
+  Sun,
+  Plug,
+  LogOut,
+} from "lucide-react";
+import "./style.css";
+const client = new QueryClient();
+const pages = [
+  "Overview",
+  "Inbox",
+  "Contacts",
+  "Rules",
+  "Approvals",
+  "Connections",
+  "Activity",
+  "Settings",
+];
+const icons = [
+  LayoutDashboard,
+  Inbox,
+  Users,
+  Shield,
+  CheckCheck,
+  Plug,
+  Activity,
+  Settings,
+];
+let session = { access: "", refresh: "" };
+async function request(
+  path: string,
+  body?: unknown,
+  method = body ? "POST" : "GET",
+  retry = true,
+): Promise<any> {
+  const r = await fetch("/api/v1/" + path, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer " + session.access,
+    },
+    body: JSON.stringify(body),
+  });
+  if (r.status === 401 && session.refresh && retry) {
+    session = await request(
+      "auth/refresh",
+      { refresh: session.refresh },
+      "POST",
+      false,
+    );
+    return request(path, body, method, false);
+  }
+  if (!r.ok)
+    throw Error(
+      "Request failed (" + r.status + "). Check your input or sign in again.",
+    );
+  return r.json();
+}
+const initial = {
+  revision: 0,
+  mode: "DRAFT_ONLY",
+  excluded: false,
+  takeover: false,
+  personality: "Professional",
+  topics: ["recruitment", "business", "unknown", "advertising"],
+  summary: "",
+  pause_until: 0,
+};
+type Policy = typeof initial;
+type Entry = {
+  id: string;
+  contact: string;
+  state: string;
+  created: string;
+  body: {
+    text: string;
+    intent: string;
+    reply: string;
+    language: string;
+    risk_level: string;
+    confidence: number;
+  };
+};
+type Data = {
+  contacts: { id: string; policy: Policy }[];
+  events: Entry[];
+  audit: { id: string; created: string; action: string }[];
+  rules: Record<string, any>;
+  usage: { id: string; attempts: number; tokens: number }[];
+  model: string;
+  limit: number;
+  provider: string;
+  today: string;
+};
+export function App() {
+  const [logged, set] = useState(false),
+    [notice, notify] = useState(""),
+    [dark, toggle] = useState(false);
+  const [key, K] = useState("demo:visitor"),
+    [policy, P] = useState(initial),
+    [filter, F] = useState(""),
+    [category, C] = useState("");
+  const syncPolicy = () => {
+    if (dContact()) P(dContact()!.policy);
+    else P(initial);
+  };
+  function dContact() {
+    return q.data?.contacts.find((c) => c.id === key);
+  }
+  const page = useLocation().pathname.slice(1) || "Overview";
+  const q = useQuery<Data>({
+    queryKey: ["dashboard"],
+    queryFn: () => request("dashboard"),
+    enabled: logged,
+    refetchInterval: 15000,
+    retry: false,
+  });
+  const d = q.data;
+  React.useEffect(syncPolicy, [key, dContact()?.policy.revision]);
+  async function act(path: string, body: unknown = {}, method = "POST") {
+    try {
+      const result = await request(path, body, method);
+      notify(
+        typeof result === "string"
+          ? "Simulation · " + result
+          : "Saved · no messages sent",
+      );
+      await q.refetch();
+    } catch (e) {
+      notify(String(e));
+    }
+  }
+  if (!logged)
+    return (
+      <main className="login">
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            try {
+              session = await request("auth/login", {
+                password: new FormData(e.currentTarget).get("password"),
+              });
+              set(true);
+              notify("");
+            } catch (e) {
+              notify(String(e));
+            }
+          }}
+        >
+          <Orbit size={48} />
+          <h1>SocialPilot AI</h1>
+          <p>Your conversations, your rules.</p>
+          <input
+            name="password"
+            type="password"
+            required
+            placeholder="Owner password"
+            aria-label="Owner password"
+          />
+          <button>Sign in</button>
+          <p>{notice}</p>
+          <small>
+            First visit? Create the owner from the backend terminal with python
+            -m app.main.
+          </small>
+        </form>
+      </main>
+    );
+  if (!d)
+    return (
+      <main>
+        {q.isError ? (
+          <button onClick={() => location.reload()}>Sign in again</button>
+        ) : (
+          "Loading…"
+        )}
+      </main>
+    );
+  const drafts = d.events.filter((e) => e.state === "draft"),
+    usage = d.usage.find((u) => u.id === d.today);
+  const local = (s: string) =>
+    new Date(s).toLocaleString("en-IN", { timeZone: d.rules.timezone });
+  const list = (items: Entry[]) =>
+    items.length ? (
+      items.map((e) => (
+        <article key={e.id}>
+          <div className="row">
+            <b>{e.contact}</b>
+            <span>{e.state}</span>
+          </div>
+          <small>
+            {local(e.created)} · {e.body.intent} {e.body.language}{" "}
+            {e.body.risk_level}{" "}
+            {e.body.confidence != null
+              ? " · heuristic " + e.body.confidence
+              : ""}
+          </small>
+          <p>{e.body.text}</p>
+          {e.state === "draft" ? (
+            <form
+              onSubmit={(ev) => {
+                ev.preventDefault();
+                act("approvals/" + e.id, {
+                  action: "approve",
+                  reply: new FormData(ev.currentTarget).get("reply"),
+                });
+              }}
+            >
+              <textarea
+                aria-label="Reply"
+                name="reply"
+                defaultValue={e.body.reply}
+              />
+              <button>Approve dry run</button>{" "}
+              <button
+                type="button"
+                className="soft"
+                onClick={() => act("approvals/" + e.id, { action: "reject" })}
+              >
+                Reject
+              </button>{" "}
+              <button
+                type="button"
+                className="soft"
+                onClick={() => act("approvals/" + e.id, { action: "ignore" })}
+              >
+                Ignore
+              </button>
+            </form>
+          ) : (
+            <p>{e.body.reply}</p>
+          )}
+        </article>
+      ))
+    ) : (
+      <article>No conversations here yet.</article>
+    );
+  const search = (
+    <input
+      placeholder="Search contacts and messages"
+      value={filter}
+      onChange={(e) => F(e.target.value)}
+    />
+  );
+  const matches = (s: string) => s.toLowerCase().includes(filter.toLowerCase());
+  return (
+    <div className={dark ? "shell dark" : "shell"}>
+      <aside>
+        <h2>
+          <Orbit /> SocialPilot AI
+        </h2>
+        <nav>
+          {pages.map((name, i) => {
+            const Icon = icons[i];
+            return (
+              <NavLink
+                key={name}
+                to={i ? "/" + name : "/"}
+                onClick={() => {
+                  notify("");
+                  F("");
+                }}
+              >
+                <Icon size={18} />
+                {name}
+              </NavLink>
+            );
+          })}
+        </nav>
+      </aside>
+      <main>
+        <header>
+          <span>
+            ● {d.rules.stop ? "Stopped" : "Dry run"} · {d.provider}
+          </span>
+          <button
+            className="soft"
+            aria-label="Theme"
+            onClick={() => toggle(!dark)}
+          >
+            <Sun />
+          </button>
+          <button
+            className="soft"
+            aria-label="Log out"
+            onClick={async () => {
+              try {
+                await request("auth/logout", {});
+              } finally {
+                location.reload();
+              }
+            }}
+          >
+            <LogOut />
+          </button>
+          <button
+            className="stop"
+            onClick={() => act("automation/emergency-stop")}
+          >
+            <OctagonPause size={17} /> Emergency stop
+          </button>
+        </header>
+        <h1>{page}</h1>
+        {notice && <p role="status">{notice}</p>}
+        {q.isError && <p>Refresh failed. Showing stale data.</p>}
+        {page === "Overview" && (
+          <>
+            <p>Last 200 events · {d.rules.timezone}</p>
+            <section>
+              {[
+                ["Pending review", drafts.length],
+                ["Flagged", d.events.filter((x) => x.state === "flag").length],
+                [
+                  "Excluded",
+                  d.contacts.filter((x) => x.policy.excluded).length,
+                ],
+                ["NIM today", (usage?.attempts || 0) + " / " + d.limit],
+              ].map(([title, n]) => (
+                <article key={title}>
+                  {title}
+                  <strong>{n}</strong>
+                </article>
+              ))}
+            </section>
+            <div className="grid2">
+              <div>
+                <h2>Recent conversations</h2>
+                {list(d.events.slice(0, 4))}
+              </div>
+              <div>
+                <h2>Test a conversation</h2>
+                <article>
+                  <p>
+                    Synthetic input only. Allow a demo contact in Contacts
+                    first.
+                  </p>
+                  <input
+                    aria-label="Test contact"
+                    value={key}
+                    onChange={(e) => K(e.target.value)}
+                  />
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      act("simulate", {
+                        contact: key,
+                        text: new FormData(e.currentTarget).get("text"),
+                        event: crypto.randomUUID(),
+                      });
+                    }}
+                  >
+                    <textarea
+                      name="text"
+                      required
+                      placeholder="Type a sample message"
+                    />
+                    <button>Simulate</button>
+                  </form>
+                </article>
+              </div>
+            </div>
+          </>
+        )}
+        {page === "Approvals" && list(drafts)}
+        {page === "Inbox" && (
+          <>
+            {search}
+            <select
+              aria-label="Category"
+              onChange={(e) => C(e.target.value)}
+              value={category}
+            >
+              {[
+                "",
+                "recruitment",
+                "advertising",
+                "unknown",
+                "spam",
+                "business",
+                "suspicious",
+              ].map((x) => (
+                <option key={x} value={x}>
+                  {x || "All categories"}
+                </option>
+              ))}
+            </select>
+            {list(
+              d.events.filter(
+                (e) =>
+                  matches(e.contact + " " + e.body.text) &&
+                  (!category || category === e.body.intent),
+              ),
+            )}
+          </>
+        )}
+        {page === "Contacts" && (
+          <div className="grid2">
+            <article>
+              {search}
+              {d.contacts
+                .filter((c) => matches(c.id))
+                .map((c) => (
+                  <button
+                    key={c.id}
+                    className="soft"
+                    onClick={() => {
+                      K(c.id);
+                      P(c.policy);
+                    }}
+                  >
+                    {c.id} ·{" "}
+                    {c.policy.excluded
+                      ? "Excluded"
+                      : c.policy.takeover
+                        ? "Manual"
+                        : c.policy.mode}
+                  </button>
+                ))}
+            </article>
+            <article>
+              <h2>Contact policy</h2>
+              <input
+                aria-label="Contact ID"
+                value={key}
+                onChange={(e) => {
+                  K(e.target.value);
+                  P(
+                    d.contacts.find((c) => c.id === e.target.value)?.policy ??
+                      initial,
+                  );
+                }}
+              />
+              <select
+                aria-label="Mode"
+                value={policy.mode}
+                onChange={(e) => P({ ...policy, mode: e.target.value })}
+              >
+                {[
+                  "DISABLED",
+                  "DRAFT_ONLY",
+                  "CUSTOM_RULE",
+                  "PAUSED",
+                  "AUTO_REPLY",
+                ].map((m) => (
+                  <option key={m}>{m}</option>
+                ))}
+              </select>
+              {(["excluded", "takeover"] as const).map((k) => (
+                <label key={k}>
+                  <input
+                    type="checkbox"
+                    checked={policy[k]}
+                    onChange={() => P({ ...policy, [k]: !policy[k] })}
+                  />
+                  {k}
+                </label>
+              ))}
+              <label>
+                Personality
+                <input
+                  value={policy.personality}
+                  onChange={(e) =>
+                    P({ ...policy, personality: e.target.value })
+                  }
+                />
+              </label>
+              <label>
+                Approved summary
+                <textarea
+                  value={policy.summary}
+                  onChange={(e) => P({ ...policy, summary: e.target.value })}
+                />
+              </label>
+              {initial.topics.map((t) => (
+                <label key={t}>
+                  <input
+                    type="checkbox"
+                    checked={policy.topics.includes(t)}
+                    onChange={() =>
+                      P({
+                        ...policy,
+                        topics: policy.topics.includes(t)
+                          ? policy.topics.filter((x) => x !== t)
+                          : [...policy.topics, t],
+                      })
+                    }
+                  />
+                  {t}
+                </label>
+              ))}
+              <p>
+                All modes are capped at drafts. Saving cancels pending drafts
+                for this ID. Exclusion clears stored message bodies.
+              </p>
+              <button
+                onClick={() =>
+                  act("contacts/" + encodeURIComponent(key), policy)
+                }
+              >
+                Save contact
+              </button>
+            </article>
+          </div>
+        )}
+        {page === "Rules" && (
+          <article>
+            <form
+              key={JSON.stringify(d.rules)}
+              onSubmit={(e) => {
+                e.preventDefault();
+                const form = new FormData(e.currentTarget);
+                const obj = { ...d.rules };
+                for (const [k, v] of Object.entries(obj))
+                  if (k !== "platforms" && k !== "revision")
+                    obj[k] =
+                      typeof v === "boolean"
+                        ? form.has(k)
+                        : typeof v === "number"
+                          ? Number(form.get(k))
+                          : form.get(k);
+                act("rules", obj);
+              }}
+            >
+              {Object.entries(d.rules).map(([k, v]) =>
+                k === "platforms" || k === "revision" ? null : (
+                  <label key={k}>
+                    {typeof v === "boolean" ? (
+                      <>
+                        <input type="checkbox" name={k} defaultChecked={v} />
+                        {k.replace("_", " ")}
+                      </>
+                    ) : (
+                      <>
+                        {k}
+                        <input name={k} defaultValue={v} />
+                      </>
+                    )}
+                  </label>
+                ),
+              )}
+              <p>
+                Hours are local, start inclusive and end exclusive. Saving
+                cancels all pending drafts.
+              </p>
+              <button>Save rules</button>
+            </form>
+          </article>
+        )}
+        {page === "Connections" &&
+          [
+            "Telegram · private bot chats",
+            "Telegram · connected business",
+            "Instagram · professional",
+            "WhatsApp · eligibility blocked",
+          ].map((x) => <article key={x}>{x} · Offline</article>)}
+        {page === "Activity" && (
+          <>
+            <h2>Needs attention</h2>
+            {list(d.events.filter((e) => ["flag", "error"].includes(e.state)))}
+            <h2>Audit trail</h2>
+            {d.audit.map((x) => (
+              <p key={x.id}>
+                {local(x.created)} · {x.action}
+              </p>
+            ))}
+          </>
+        )}
+        {page === "Settings" && (
+          <article>
+            <h2>{d.model}</h2>
+            <p>
+              Server-managed · {d.provider}. Live inference would share eligible
+              inputs with NVIDIA. Messaging is disabled.
+            </p>
+            {d.usage.map((x) => (
+              <p key={x.id}>
+                {x.id} UTC · {x.attempts} attempts · {x.tokens} reported tokens
+              </p>
+            ))}
+            <h2>Data management</h2>
+            <p>
+              Use the server backup script before deleting history. This clears
+              drafts and deduplication records.
+            </p>
+            <button
+              className="stop"
+              onClick={() =>
+                confirm("Permanently erase all conversation history?") &&
+                act("privacy/history", undefined, "DELETE")
+              }
+            >
+              Erase history
+            </button>
+          </article>
+        )}
+      </main>
+    </div>
+  );
+}
+if (document.getElementById("root"))
+  createRoot(document.getElementById("root")!).render(
+    <QueryClientProvider client={client}>
+      <BrowserRouter>
+        <App />
+      </BrowserRouter>
+    </QueryClientProvider>,
+  );

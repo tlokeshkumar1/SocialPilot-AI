@@ -1,0 +1,55 @@
+# SocialPilot AI
+Your conversations, your rules.
+
+Single-owner offline preview. Source recovery found only specifications, so this is a fresh checkpoint. No existing remote account, API key, cloud VM, or GPU is needed. Drafts and approvals never send messages.
+
+## Try it locally
+
+Use Python 3.12 and Node 24. Install dependencies with an internet connection. In the extracted project root on Linux or macOS run
+
+```sh
+cp -n .env.example .env
+chmod 600 .env
+cd backend
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m alembic upgrade head
+python -m app.main
+python -m uvicorn app.main:app --host 127.0.0.1 --no-access-log
+```
+
+On Windows use py -3.12 -m venv .venv and .\.venv\Scripts\Activate.ps1. Owner setup prompts privately for a password of at least 12 characters. Run setup once. On subsequent starts run migrations and Uvicorn. Keep one API process. In a second terminal from the root run
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Open http://127.0.0.1:5173. Sign in. Open Contacts and save demo:visitor in DRAFT_ONLY mode. Open Overview and simulate “Hi, we are hiring a Python developer”. Edit in Approvals and approve the dry run. Check Activity. Exclude that contact and repeat. Expect blocked. Emergency stop cancels pending drafts. To resume simulation uncheck stop under Rules and save. Saving rules cancels open drafts. All working hours are same-day intervals. The default zone is Asia/Kolkata.
+
+## Components and tests
+
+- backend/app contains FastAPI, policy, inference, provider parsers, SQLAlchemy Core async tables and the worker. backend/migrations contains Alembic revisions. Run python -m pytest -q from backend. For the browser test build frontend first, install Playwright and its Chromium binary, then run PYTHONPATH=. python tests/browser.py. CHROMIUM can specify a local browser path.
+- frontend contains the responsive React control panel. Run npm test and npm run build. The overview and inbox use the latest 200 events. Counts cover this window. Activity shows the last 100 audit entries.
+- mobile contains Expo Router source. From mobile run npm ci --legacy-peer-deps, npm run check and npx expo export --platform android. The app requires EXPO_PUBLIC_API_URL set to the trusted HTTPS origin without trailing slash before bundling. Use npm start for Expo development on an authorized network. A signed APK needs Android SDK, JDK 17, Gradle and a signing key. No APK is included.
+- docs/openapi.json is the generated contract. Under /api/v1 use POST auth/login with a password and send the returned access token as a Bearer credential. POST auth/refresh rotates the refresh token. GET dashboard returns the owner view. POST contacts/{key} and rules expect current revisions. A 409 requires refreshing before editing. POST simulate accepts contact, event and text. POST approvals/{id} accepts action and optional reply. The updates WebSocket expects the access token as its first frame. Clients use polling or manual refresh.
+- docs/SPEC.md preserves the requested scope. Consult docs/IMPLEMENTATION_TRACKER.md for actual coverage.
+
+## Deployment rehearsal only
+
+Compose targets native amd64 or arm64 images. Allow roughly 2 CPU cores, 4 GB RAM and 10 GB free disk as a starting estimate, unbenchmarked. Docker Compose v2 is required. Generate a unique hex POSTGRES_PASSWORD locally and store it in the private root .env. Never reuse a messaging token. Run from the root
+
+```sh
+docker compose config --quiet
+docker compose up -d --build
+docker compose exec api python -m app.main
+docker compose ps
+```
+
+Open http://127.0.0.1:8080 locally. The dev override adds a loopback API port with docker compose -f compose.yaml -f compose.dev.yaml up -d --build. The API runs migrations before startup. Caddy serves the built SPA. PostgreSQL and Redis have no host port mappings. The worker reconciles pending simulated outcomes once per minute. Compose hardcodes mock inference. Stop with docker compose down. Preserve volumes. No public production command is approved. Before internet access validate image builds on the target, install trusted TLS at the edge, disable proxy access logs containing credentials, limit requests and review the gates in the tracker.
+
+## Backup and restoration
+
+Run sh scripts/backup.sh with the Compose database running. Encrypt the dump before copying it off host. Run sh scripts/restore.sh pilot-TIMESTAMP.bak to restore into a new pilot_restore database. It refuses an existing destination and deletes restored sessions. Check owner, event counts, schema revision and policy values on a separate isolated stack before cutover. Leave messaging off and invalidate queued work. Never replace an active database without a tested rollback and authorization. Redis is a disposable scheduler queue. For local SQLite, stop the API before copying backend/pilot.db and any sidecar files to private encrypted storage. Never commit a backup.

@@ -1,0 +1,57 @@
+x-app: &app
+  build: backend
+  mem_limit: 512m
+  security_opt: ["no-new-privileges:true"]
+  environment:
+    DATABASE_URL: postgresql+asyncpg://pilot:${POSTGRES_PASSWORD:?supply hex password}@db/pilot
+    REDIS_URL: redis://cache:6379/0
+    LLM_PROVIDER: mock
+    DRY_RUN: "true"
+    AUTOMATION_ENABLED: "false"
+  depends_on:
+    db: {condition: service_healthy}
+    cache: {condition: service_healthy}
+services:
+  db:
+    image: postgres:17-alpine
+    mem_limit: 768m
+    environment:
+      POSTGRES_USER: pilot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+    volumes: ["pg:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready","-U","pilot"]
+      interval: 5s
+  cache:
+    image: redis:7-alpine
+    mem_limit: 256m
+    volumes: ["queue:/data"]
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD","redis-cli","ping"]
+      interval: 5s
+  api:
+    <<: *app
+    command: sh -c "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --no-access-log"
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request as u;u.urlopen('http://localhost:8000/api/v1/system/health')"]
+      interval: 10s
+  worker:
+    <<: *app
+    command: dramatiq app.worker --processes 1 --threads 1
+    depends_on:
+      api: {condition: service_healthy}
+  scheduler:
+    <<: *app
+    command: python -m app.worker
+    depends_on:
+      api: {condition: service_healthy}
+  web:
+    build: frontend
+    mem_limit: 128m
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      api: {condition: service_healthy}
+volumes:
+  pg:
+  queue:
