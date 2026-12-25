@@ -1,22 +1,10 @@
-# Lightning demonstration · current gate is offline only
+# Lightning demonstration · synthetic request complete, Telegram paused
 
-NVIDIA lists nvidia/nemotron-3.5-lightning-30b-a3b and structured output at https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b . The prototype listing does not verify this account's entitlement, quota or price. The request uses the chat completions endpoint, non-streaming JSON schema from app.ai.Result, enable_thinking=false and 256 output tokens. The published example uses a larger budget with thinking on. Our exact settings and model ID returned by the service have not been live tested. No silent fallback.
+NVIDIA lists nvidia/nemotron-3.5-lightning-30b-a3b and structured output at https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b . The prototype listing does not verify this account's entitlement, quota or price. The request uses the chat completions endpoint, non-streaming JSON schema from app.ai.Result, enable_thinking=false and 256 output tokens. The published example uses a larger budget with thinking on. The owner reported one validated synthetic response with this model ID. See evidence/lightning/live-synthetic.json. No silent fallback.
 
-## Windows laptop setup, no inference
+## Completed NVIDIA test
 
-Use a private, trusted PowerShell terminal, Python 3.12 and an up-to-date clean checkout of main. From the repository root run
-
-```powershell
-py -3.12 scripts/setup_nvidia.py --check-key
-```
-
-This helper creates or reuses backend/.venv, installs binary dependencies, checks their consistency and starts a hidden local prompt. Package installation can access the Python package index. The helper has no live option.
-
-Keep LLM_PROVIDER=mock, AUTOMATION_ENABLED=false and DRY_RUN=true. If a private .env still selects Nano or GPT-OSS, update only NVIDIA_MODEL to nvidia/nemotron-3.5-lightning-30b-a3b. Leave NVIDIA_API_KEY empty. Generate a dedicated key through the official model page. Paste only at the hidden prompt, never in chat, logs, command arguments or Git. The local check accepts plausible input and discards it. It cannot check credentials against NVIDIA. No Linux vault setup is needed for this one-shot path. Do not use shell transcription.
-
-## Approval required before proceeding
-
-After local setup report only that the check passed. Request separate explicit approval for one NVIDIA call with “Could we discuss a Python developer vacancy?” and no private context. Only after approval change into backend and use .\.venv\Scripts\python.exe -m app.probe --live-once on the same machine and database. Read the confirmation, type the exact required phrase and enter the key privately again. Never enable the web service's NIM provider for this test. The runner overrides provider only in memory. It records a single durable reservation before I/O, charges the UTC daily counter, sends at most one request and never retries. Failure consumes the reservation. Do not switch databases or delete the reservation to repeat it. Only report sanitized metrics and whether validation passed. Model mismatch, incomplete tokens or invalid JSON fail closed.
+The single approved test has been used. Do not rerun it or reset the reservation. Keep the application in mock mode. Any processing of a Telegram message needs separate consent and approval.
 
 ## Telegram preparation
 

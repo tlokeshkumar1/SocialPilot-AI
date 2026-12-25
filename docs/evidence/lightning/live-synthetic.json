@@ -1,0 +1,15 @@
+{
+  "source": "Owner-provided Windows PowerShell probe output, transcribed without credentials",
+  "result": {
+    "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "http": 200,
+    "latency_ms": 2250,
+    "input": 343,
+    "output": 100,
+    "reasoning": 0,
+    "total": 443,
+    "validated": true,
+    "intent": "recruitment",
+    "draft_present": true
+  }
+}
