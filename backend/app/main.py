@@ -18,6 +18,7 @@ from pydantic import Field, SecretStr
 from sqlalchemy import func
 
 from . import ai, db, providers, telegram
+from . import instagram as ig
 from . import policy as p
 
 
@@ -517,8 +518,19 @@ async def webhook(platform: str, request: Request, background: BackgroundTasks):
                     .with_only_columns(db.connections.c.rights)
                     .where(db.connections.c.id == "business")
                 )
-                if (
+                reset = bool(
                     prev
+                    and prev["connection"] == m.connection
+                    and time.time() - prev.get("last_update", time.time()) >= 604800
+                )
+                if reset:
+                    await cancel(c, business=True)
+                    # A gap is not a grant. Require authoritative verification.
+                    if m.reply and not await telegram.bot.refresh(m.connection):
+                        m.reply = False
+                if (
+                    not reset
+                    and prev
                     and prev["connection"] == m.connection
                     and (
                         prev["update"] > m.update
@@ -537,6 +549,7 @@ async def webhook(platform: str, request: Request, background: BackgroundTasks):
                         id="business",
                         rights={
                             **m.model_dump(),
+                            "last_update": time.time(),
                             "checked": 0
                             if prev and not prev["reply"] and m.reply
                             else time.time(),
@@ -715,6 +728,42 @@ async def validate_state(data: OAuthState, sid=Depends(owner)):
         if r.rowcount != 1:
             raise HTTPException(403)
     return {"validated": True, "connected": False}
+
+
+class Callback(OAuthState):
+    code: SecretStr
+
+
+@app.post(prefix + "/setup/instagram/callback")
+async def callback(data: Callback, sid=Depends(owner)):
+    await validate_state(data, sid)
+    async with p.gate():
+        await ig.provider.exchange(data.code.get_secret_value(), ai.cfg)
+    return {"mode": "mock", "validated": True}
+
+
+@app.post(prefix + "/setup/instagram/renew", dependencies=protected)
+async def renew():
+    async with p.gate():
+        await ig.provider.renew(ai.cfg)
+    return {"mode": "mock", "renewed": True}
+
+
+@app.post(prefix + "/setup/instagram/revoke", dependencies=protected)
+async def revoke():
+    async with p.gate(), db.engine.begin() as c:
+        await ig.provider.revoke()
+        rules = await p.rules(c)
+        rules.platforms = [name for name in rules.platforms if name != "instagram"]
+        rules.revision += 1
+        await c.execute(
+            db.users.update()
+            .where(db.users.c.id == "owner")
+            .values(settings=rules.model_dump())
+        )
+        await cancel(c)
+        await p.record(c, "Instagram disconnected")
+    return {"mode": "mock", "connected": False}
 
 
 if __name__ == "__main__":

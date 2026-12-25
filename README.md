@@ -63,3 +63,9 @@ Webhook intake persists eligible events before background processing. Mock start
 Read docs/IMPLEMENTATION_TRACKER.md, docs/SECURITY.md and docs/LIVE_PLAN.md. Test evidence is under docs/evidence. Setup endpoints are authenticated offline checks only.
 
 Android signing preparation uses mobile/eas.json internal with local credentials. Resolve mobile audit findings and retest before release. On an authorized private build host install the Android SDK, JDK and compatible EAS CLI, use a private release keystore and ignored credentials.json following https://docs.expo.dev/app-signing/local-credentials/ . Set the approved EXPO_PUBLIC_API_URL before building. From mobile use eas build --platform android --profile internal --local only after build authorization. Verify the certificate fingerprint with apksigner verify --verbose --print-certs and test on an isolated device. No signing material or APK is included.
+
+## Checkpoint 04 rehearsal and Android build
+
+Read docs/LIVE_PLAN.md before any activation. The NVIDIA catalog now labels this endpoint deprecated. Keep mock mode. Run the connected Telegram rehearsal from backend with python -m pytest -q -k connected_demo. Open Connections to exercise the mock reply and contact scope checks. No live accounts are registered.
+
+For Android use Node 24 and npm ci --legacy-peer-deps from mobile with the committed lockfile. Run npm audit, npm run check, npx expo install --check, then CI=1 EXPO_OFFLINE=1 npx expo export --platform android. Verify the application ID and private signing certificate against the intended release. Follow the internal local build procedure above only with authorized credentials. Use the Android SDK and JDK supported by Expo 58, record SDK and tool versions, verify the output using apksigner verify --verbose --print-certs and compare the certificate digest before installation. This workflow has not produced a signed APK.

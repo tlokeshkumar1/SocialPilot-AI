@@ -168,10 +168,17 @@ class Nim:
         s = self.s
         if time.monotonic() < self.until:
             raise Unavailable
+        if self.transport is None and (
+            s.llm_provider != "nim"
+            or not s.nvidia_api_key.get_secret_value()
+            or s.nvidia_model == "openai/gpt-oss-20b"
+        ):
+            raise Unavailable
         payload = dict(
             model=s.nvidia_model,
             max_tokens=s.nvidia_max_output_tokens,
             temperature=s.nvidia_temperature,
+            stream=False,
             messages=[
                 dict(
                     role="system",
@@ -223,7 +230,21 @@ class Nim:
                         out = Result.model_validate_json(choice["message"]["content"])
                         if key and key in out.reply:
                             break
-                        tokens = int(obj.get("usage", {}).get("total_tokens", 0))
+                        usage = obj.get("usage", {})
+                        tokens = usage.get("total_tokens", 0)
+                        completion = usage.get("completion_tokens", 0)
+                        reasoning = (usage.get("completion_tokens_details") or {}).get(
+                            "reasoning_tokens", 0
+                        )
+                        if (
+                            any(
+                                type(x) is not int
+                                for x in (tokens, completion, reasoning)
+                            )
+                            or not 0 <= reasoning <= completion <= tokens
+                            or completion > s.nvidia_max_output_tokens
+                        ):
+                            break
                         if not 0 <= tokens <= 1000000:
                             break
                         self.errors = 0

@@ -1,0 +1,73 @@
+socialpilot@1.0.0 <project>/mobile
+├─┬ expo-constants@18.0.14
+│ └─┬ @expo/config@12.0.14
+│   ├─┬ glob@13.0.7
+│   │ └── minimatch@10.2.6
+│   └── semver@7.8.6 deduped
+├─┬ expo-router@6.0.24
+│ ├─┬ query-string@7.1.3
+│ │ └── decode-uri-component@0.2.2
+│ └── semver@7.6.3
+├─┬ expo@54.0.38
+│ ├─┬ @expo/cli@54.0.28
+│ │ ├─┬ @expo/image-utils@0.8.17
+│ │ │ └── semver@7.8.6 deduped
+│ │ ├─┬ @expo/prebuild-config@54.0.9
+│ │ │ └── semver@7.8.6 deduped
+│ │ ├─┬ @react-native/dev-middleware@0.81.5
+│ │ │ └─┬ chromium-edge-launcher@0.2.0
+│ │ │   └─┬ rimraf@3.0.2
+│ │ │     └─┬ glob@7.2.3
+│ │ │       └── minimatch@3.1.5
+│ │ ├── glob@13.0.7 deduped
+│ │ ├── minimatch@9.0.9
+│ │ ├─┬ npm-package-arg@11.0.3
+│ │ │ └── semver@7.8.6 deduped
+│ │ ├── semver@7.8.6 deduped
+│ │ └── tar@7.5.24
+│ ├─┬ @expo/config-plugins@54.0.6
+│ │ ├── glob@13.0.7 deduped
+│ │ └── semver@7.8.6 deduped
+│ ├─┬ @expo/fingerprint@0.15.5
+│ │ ├── glob@13.0.7 deduped
+│ │ ├── minimatch@10.2.6
+│ │ └── semver@7.8.6 deduped
+│ ├─┬ @expo/metro-config@54.0.17
+│ │ ├─┬ @babel/core@7.29.21
+│ │ │ ├─┬ @babel/helper-compilation-targets@7.29.17
+│ │ │ │ └── semver@6.3.2
+│ │ │ └── semver@6.3.2
+│ │ ├── glob@13.0.7 deduped
+│ │ └── postcss@8.4.49
+│ ├─┬ @expo/metro@54.2.0
+│ │ └─┬ metro@0.83.3
+│ │   └── image-size@1.2.1
+│ └─┬ babel-preset-expo@54.0.12
+│   ├─┬ @babel/plugin-proposal-decorators@7.29.17
+│   │ └─┬ @babel/helper-create-class-features-plugin@7.29.20
+│   │   └── semver@6.3.2
+│   ├─┬ @babel/plugin-transform-runtime@7.29.20
+│   │ ├─┬ babel-plugin-polyfill-corejs2@0.4.17
+│   │ │ └── semver@6.3.2
+│   │ └── semver@6.3.2
+│   └─┬ @react-native/babel-preset@0.81.5
+│     └─┬ @babel/plugin-transform-named-capturing-groups-regex@7.29.17
+│       └─┬ @babel/helper-create-regexp-features-plugin@7.29.20
+│         └── semver@6.3.2
+└─┬ react-native@0.81.5
+  ├─┬ @react-native/codegen@0.81.5
+  │ └─┬ glob@7.2.3
+  │   └── minimatch@3.1.5
+  ├─┬ @react-native/community-cli-plugin@0.81.5
+  │ └── semver@7.8.6 deduped
+  ├─┬ babel-jest@29.7.0
+  │ └─┬ babel-plugin-istanbul@6.1.1
+  │   ├─┬ istanbul-lib-instrument@5.2.1
+  │   │ └── semver@6.3.2
+  │   └─┬ test-exclude@6.0.0
+  │     ├─┬ glob@7.2.3
+  │     │ └── minimatch@3.1.5 deduped
+  │     └── minimatch@3.1.5
+  ├─┬ glob@7.2.3
+  │ └── minimatch@3.1.5
+  └── semver@7.8.6

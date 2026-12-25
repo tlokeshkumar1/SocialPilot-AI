@@ -112,6 +112,7 @@ type Data = {
   today: string;
 };
 export function App() {
+  const [testChat, chat] = useState("");
   const [logged, set] = useState(false),
     [notice, notify] = useState(""),
     [dark, toggle] = useState(false);
@@ -594,6 +595,57 @@ export function App() {
               </p>
               <button>Save rules</button>
             </form>
+          </article>
+        )}
+        {page === "Connections" && (
+          <article>
+            <h2>Single-contact rehearsal</h2>
+            <p>
+              Offline only. Use one business contact in DRAFT_ONLY mode, disable
+              unknown senders and allow only the business channel. A fixture
+              grant is required.
+            </p>
+            <input
+              aria-label="Telegram test chat"
+              placeholder="Test chat ID"
+              inputMode="numeric"
+              value={testChat}
+              onChange={(e) => chat(e.target.value)}
+            />
+            <button
+              disabled={!/^[1-9][0-9]{0,15}$/.test(testChat)}
+              onClick={async () => {
+                try {
+                  await request("setup/telegram", { test_chat: testChat });
+                  notify(
+                    "One draft-only contact verified. No webhook registered.",
+                  );
+                } catch {
+                  notify(
+                    "Preflight blocked. Check the connection grant, schedule and contact permissions.",
+                  );
+                }
+              }}
+            >
+              Check Telegram scope
+            </button>{" "}
+            <button
+              className="soft"
+              onClick={async () => {
+                try {
+                  const x = await request("setup/nvidia", {});
+                  notify("Mock only · " + x.model + " · " + x.sample.reply);
+                } catch {
+                  notify("Mock check unavailable");
+                }
+              }}
+            >
+              Test mock reply
+            </button>
+            <p>
+              The configured NVIDIA endpoint is deprecated. Live inference
+              remains blocked.
+            </p>
           </article>
         )}
         {page === "Connections" &&

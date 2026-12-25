@@ -745,3 +745,233 @@ async def test_single_chat_setup(api, monkeypatch):
     assert (
         await api.post("setup/telegram", json={"test_chat": "1"})
     ).status_code == 409
+
+
+async def test_probe_once(api):
+    from app.probe import synthetic
+
+    key = secrets.token_hex(24)
+    cfg = ai.Settings(nvidia_api_key=key)
+    requests = []
+
+    def handler(req):
+        obj = json.loads(req.content)
+        assert (
+            obj["model"] == "openai/gpt-oss-20b"
+            and obj["max_tokens"] == 256
+            and obj["stream"] is False
+        )
+        assert (
+            key not in req.content.decode()
+            and req.headers["authorization"] == "Bearer " + key
+        )
+        requests.append(True)
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {
+                            "reasoning": "private",
+                            "content": ai.mock("job", "recruitment").model_dump_json(),
+                        },
+                    }
+                ],
+                "usage": {
+                    "total_tokens": 100,
+                    "completion_tokens": 50,
+                    "completion_tokens_details": {"reasoning_tokens": 20},
+                },
+            },
+        )
+
+    transport = httpx.MockTransport(handler)
+    out, tokens = await synthetic(transport, cfg)
+    assert tokens == 100 and "private" not in out.model_dump_json()
+    with pytest.raises(ai.Unavailable):
+        await synthetic(transport, cfg)
+    assert len(requests) == 1
+    with pytest.raises(ai.Unavailable):
+        await synthetic(None, cfg)
+
+
+@pytest.mark.parametrize(
+    "finish,reasoning", [("length", 2), ("stop", 12), ("stop", -1)]
+)
+async def test_invalid_budget(finish, reasoning):
+    response = {
+        "choices": [
+            {
+                "finish_reason": finish,
+                "message": {"content": ai.mock("hi", "unknown").model_dump_json()},
+            }
+        ],
+        "usage": {
+            "total_tokens": 20,
+            "completion_tokens": 10,
+            "completion_tokens_details": {"reasoning_tokens": reasoning},
+        },
+    }
+    with pytest.raises(ai.Unavailable):
+        await ai.Nim(
+            ai.cfg, httpx.MockTransport(lambda req: httpx.Response(200, json=response))
+        ).infer({}, AsyncMock(return_value=True))
+
+
+async def test_connected_demo(api, monkeypatch, caplog):
+    caplog.set_level("INFO")
+    secret = secrets.token_hex(20)
+    monkeypatch.setattr(ai.cfg, "telegram_business_id", "fixture")
+    monkeypatch.setattr(ai.cfg, "telegram_secret", ai.SecretStr(secret))
+    hook = "https://example.invalid/api/v1/webhooks/telegram"
+    sent = []
+    owner = [22]
+
+    def handler(req):
+        method = req.url.path.split("/")[-1]
+        assert req.url.host == "api.telegram.org" and req.url.path.startswith(
+            "/bot11:" + secret + "/"
+        )
+        if method == "sendMessage":
+            sent.append(json.loads(req.content))
+        result = {
+            "getMe": {"is_bot": True, "id": 11, "can_connect_to_business": True},
+            "getBusinessConnection": {
+                "user": {"id": owner[0]},
+                "id": "fixture",
+                "is_enabled": True,
+                "rights": {"can_reply": True},
+            },
+            "setWebhook": True,
+            "getWebhookInfo": {"url": hook},
+            "sendMessage": {"message_id": 9},
+        }[method]
+        return httpx.Response(200, json={"ok": True, "result": result})
+
+    bot = a.telegram.ConnectedBot(
+        handler,
+        token="11:" + secret,
+        bot_id=11,
+        owner_id=22,
+        chat_id=33,
+        connection="fixture",
+    )
+    monkeypatch.setattr(a.telegram, "bot", bot)
+    assert await bot.register(hook, secret)
+    owner[0] = 99
+    assert not await bot.refresh("fixture")
+    owner[0] = 22
+    await api.post("rules", json={"platforms": ["business"]})
+    for chat in [33, 44]:
+        await api.post("contacts/business:" + str(chat), json={"mode": "DRAFT_ONLY"})
+
+    async def post(i, **payload):
+        assert (
+            await api.post(
+                "webhooks/telegram",
+                headers={"x-telegram-bot-api-secret-token": secret},
+                json={"update_id": i, **payload},
+            )
+        ).status_code == 200
+
+    grant = {"id": "fixture", "is_enabled": True, "rights": {"can_reply": True}}
+    await post(901, business_connection=grant)
+    async with db.engine.begin() as c:
+        old = await c.scalar(
+            db.connections.select().with_only_columns(db.connections.c.rights)
+        )
+        await c.execute(
+            db.connections.update().values(
+                rights={**old, "last_update": time.time() - 700000}
+            )
+        )
+    await post(2, business_connection=grant)
+    async with db.engine.connect() as c:
+        assert (
+            await c.scalar(
+                db.connections.select().with_only_columns(db.connections.c.rights)
+            )
+        )["update"] == 2
+    for i, chat in enumerate([44, 33, 33], 3):
+        await post(
+            i,
+            business_message={
+                "date": int(time.time()),
+                "message_id": 123,
+                "from": {"id": chat},
+                "chat": {"type": "private", "id": chat},
+                "business_connection_id": "fixture",
+                "text": "job",
+            },
+        )
+    rows = (await dash(api))["events"]
+    assert len(rows) == 1 and rows[0]["state"] == "draft" and not sent
+    await api.post(
+        "approvals/" + rows[0]["id"],
+        json={"action": "approve", "reply": "Please share details"},
+    )
+    assert (
+        len(sent) == 1
+        and sent[0]["chat_id"] == 33
+        and sent[0]["business_connection_id"] == "fixture"
+    )
+    await post(8, business_connection={**grant, "is_enabled": False})
+    assert (await dash(api))["business_status"] == "revoked"
+
+    assert secret not in caplog.text
+
+
+async def test_instagram_lifecycle(api, tmp_path, monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+
+    from app import vault
+
+    key = tmp_path / "key"
+    key.write_bytes(secrets.token_bytes(32))
+    key.chmod(0o600)
+    monkeypatch.setenv("PILOT_MASTER_FILE", str(key))
+    monkeypatch.setenv("PILOT_VAULT", str(tmp_path / "vault"))
+    vault.put("instagram_client_secret", secrets.token_hex())
+    for k, v in [
+        ("instagram_app_id", "11"),
+        ("instagram_account", "55"),
+        ("instagram_redirect", "https://example.invalid/return"),
+    ]:
+        monkeypatch.setattr(ai.cfg, k, v)
+    token = secrets.token_hex(32)
+    granted = [False]
+
+    def handler(req):
+        data = {
+            "/oauth/access_token": {"user_id": "55", "access_token": "short"},
+            "/access_token": {"access_token": token, "expires_in": 50000},
+            "/me": {"user_id": "55", "account_type": "BUSINESS"},
+            "/refresh_access_token": {"access_token": token + "2", "expires_in": 50000},
+            "/me/permissions": {"success": True}
+            if req.method == "DELETE"
+            else {
+                "data": [
+                    {"permission": s, "status": "granted"}
+                    for s in a.ig.SCOPES
+                    if granted[0]
+                ]
+            },
+        }
+        return httpx.Response(200, json=data[req.url.path])
+
+    monkeypatch.setattr(a.ig, "provider", a.ig.Instagram(handler))
+    for ok in (False, True):
+        granted[0] = ok
+        url = (await api.post("setup/instagram")).json()["url"]
+        body = {"state": parse_qs(urlsplit(url).query)["state"][0], "code": "mock"}
+        r = await api.post("setup/instagram/callback", json=body)
+        assert r.status_code == (200 if ok else 403) and token not in r.text
+        assert (
+            await api.post("setup/instagram/callback", json=body)
+        ).status_code == 403
+    assert vault.get("instagram_access_token") == token
+    assert (await api.post("setup/instagram/renew")).status_code == 200
+    assert vault.get("instagram_access_token") == token + "2"
+    assert (await api.post("setup/instagram/revoke")).status_code == 200
+    assert not vault.get("instagram_access_token")

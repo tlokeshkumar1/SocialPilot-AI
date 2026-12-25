@@ -14,6 +14,7 @@ names = {
     "instagram_secret",
     "verify_token",
     "instagram_client_secret",
+    "instagram_access_token",
 }
 
 

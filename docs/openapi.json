@@ -655,10 +655,116 @@
           }
         ]
       }
+    },
+    "/api/v1/setup/instagram/callback": {
+      "post": {
+        "summary": "Callback",
+        "operationId": "callback_api_v1_setup_instagram_callback_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Callback"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/setup/instagram/renew": {
+      "post": {
+        "summary": "Renew",
+        "operationId": "renew_api_v1_setup_instagram_renew_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/setup/instagram/revoke": {
+      "post": {
+        "summary": "Revoke",
+        "operationId": "revoke_api_v1_setup_instagram_revoke_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
     "schemas": {
+      "Callback": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "format": "password",
+            "title": "State",
+            "writeOnly": true
+          },
+          "code": {
+            "type": "string",
+            "format": "password",
+            "title": "Code",
+            "writeOnly": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "state",
+          "code"
+        ],
+        "title": "Callback"
+      },
       "Contact": {
         "properties": {
           "revision": {

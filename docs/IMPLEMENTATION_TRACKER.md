@@ -1,3 +1,19 @@
+# SocialPilot AI · checkpoint 04
+
+Continued main 7591a89. No LIVE_VERIFIED operations. Results in docs/evidence/04 supersede earlier audits. See SECURITY.md for the dependency paths and LIVE_PLAN.md for next steps.
+
+| Scope | Status | Evidence and remaining gates |
+|---|---|---|
+| Mobile dependencies | OFFLINE_VERIFIED | Expo 58.1.5, React Native 0.88.2. Targeted fingerprint override. npm audit zero versus 13. TypeScript, Expo compatibility, fingerprint and Android export passed. A repeated online compatibility check timed out through the proxy after clean install. See clean-mobile.txt and online-check.txt. No dedicated native test suite exists. |
+| Python dependencies | OFFLINE_VERIFIED | Clean CPython 3.12 freeze, 41 direct and transitive entries. No known findings. |
+| NVIDIA | OFFLINE_VERIFIED | app/ai.py and probe.py validate request structure, strict JSON, hidden reasoning exclusion, token bounds, timeout, retry and one-attempt reservation. Mock only. Live test BLOCKED by endpoint deprecation and approval. Confirm availability or choose a supported replacement before developing an approved live runner. |
+| Telegram | OFFLINE_VERIFIED | app/telegram.py, policy.py and main.py. Mock Bot API requests with pinned identities, webhook secret, grant refresh, conservative sequence reset, message ID deduplication, single sender, draft review, simulated dispatch and revocation. ConnectedBot is injected in tests. Live transport and operator authorization remain BLOCKED. |
+| Instagram | IN_PROGRESS | Mock authenticated handoff, state consumption, code exchange, grant validation, encrypted storage, renewal and revocation passed. Official redirect integration, reviewed grants and real API versions unverified. |
+| Regression | OFFLINE_VERIFIED | Backend 71 passed. Frontend Vitest 1 passed, TypeScript and Vite passed, Chromium workflow covered mock reply and denied scope. Loopback PostgreSQL migration round trip, 200/225 reservations and Redis worker cancellation passed. Temporary database stopped. |
+| Infrastructure and APK | BLOCKED | x86_64 runtime has no Docker binary or socket, ARM64 environment, pg_dump/pg_restore, Android SDK or authorized release credentials. No container build, Compose runtime, container shutdown, PostgreSQL backup drill, device test or signed APK. |
+
+## Historical checkpoint 03
+
 # SocialPilot AI · checkpoint 03
 
 Continued main 2a5119c. All provider operations remained offline. Earlier checkpoints below are historical. No new schema migration. See docs/LIVE_PLAN.md for authorization boundaries.

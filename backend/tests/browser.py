@@ -70,6 +70,12 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert page.evaluate(
                     "document.documentElement.scrollWidth<=innerWidth"
                 ), name
+            click("Connections")
+            click("Test mock reply")
+            expect(page.get_by_role("status")).to_contain_text("Mock only")
+            page.get_by_label("Telegram test chat").fill("123")
+            click("Check Telegram scope")
+            expect(page.get_by_role("status")).to_contain_text("Preflight blocked")
             click("Emergency stop")
             expect(page.get_by_text("● Stopped", exact=False)).to_be_visible()
             print("Browser workflow passed")

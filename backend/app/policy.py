@@ -133,6 +133,13 @@ async def allowed(c, key, sent_at=None):
     ):
         return
     if key.startswith("business:"):
+        if isinstance(telegram.bot, telegram.ConnectedBot) and (
+            key != f"business:{telegram.bot.chat_id}"
+            or r.unknown
+            or contact.mode != "DRAFT_ONLY"
+            or r.platforms != ["business"]
+        ):
+            return
         rights = await c.scalar(
             db.connections.select()
             .with_only_columns(db.connections.c.rights)
@@ -146,7 +153,10 @@ async def allowed(c, key, sent_at=None):
             return
         if sent_at is not None and not 0 <= time.time() - sent_at < 86400:
             return
-        if time.time() - rights.get("checked", 0) >= 300:
+        if (
+            isinstance(telegram.bot, telegram.ConnectedBot)
+            or time.time() - rights.get("checked", 0) >= 300
+        ):
             granted = await telegram.bot.refresh(rights["connection"])
             rights.update(reply=granted, checked=time.time())
             await c.execute(
@@ -168,7 +178,12 @@ def tombstone(key, source):
 
 async def accept(m: Incoming):
     key = m.contact
-    eid = hashlib.sha256((key + "|" + m.event).encode()).hexdigest()
+    identity = (
+        "message:" + str(m.source_id)
+        if key.startswith(("telegram:", "business:")) and m.source_id
+        else m.event
+    )
+    eid = hashlib.sha256((key + "|" + identity).encode()).hexdigest()
     async with gate(), db.engine.begin() as c:
         if not await allowed(c, key, m.sent_at):
             return None, "blocked"
