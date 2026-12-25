@@ -99,7 +99,137 @@ type Entry = {
     confidence: number;
   };
 };
+type Control = {
+  phase: string;
+  ticket: string;
+  question: string;
+  send: boolean;
+  draft?: { intent: string; text: string };
+  metrics: {
+    latency_ms?: number;
+    input?: number;
+    output?: number;
+    total?: number;
+    reasoning?: number;
+  };
+};
+function Review({
+  data,
+  refresh,
+}: {
+  data: Control;
+  refresh: () => Promise<unknown>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [edit, setEdit] = useState(data.draft?.text ?? "");
+  const { phase, draft, metrics: m } = data;
+  async function run(action: string, text = "") {
+    setBusy(true);
+    try {
+      await request("controlled", { action, text, ticket: data.ticket });
+    } catch {
+      setError(
+        "Action unconfirmed. Check the status before proceeding. Do not resend.",
+      );
+    } finally {
+      await refresh();
+      setBusy(false);
+    }
+  }
+  return (
+    <article aria-live="polite">
+      <h2>Manual reply · {phase}</h2>
+      {phase === "eligible" && (
+        <>
+          <p>
+            One NVIDIA Lightning request, up to 256 output tokens. Only this
+            question leaves the inbox for inference.
+          </p>
+          <blockquote>{data.question}</blockquote>
+          <button
+            disabled={busy}
+            onClick={() => {
+              if (
+                window.confirm(
+                  "Approve one NVIDIA request with this test question? This uses your quota. No Telegram reply will be sent.",
+                )
+              )
+                void run("generate");
+            }}
+          >
+            Generate AI Reply
+          </button>
+        </>
+      )}
+      {m.total && (
+        <p>
+          {m.latency_ms} ms · {m.input} input + {m.output} output = {m.total}{" "}
+          tokens · reasoning {m.reasoning ?? "unreported"}
+        </p>
+      )}
+      {draft && ["review", "confirm"].includes(phase) && (
+        <>
+          <p>Intent · {draft.intent}</p>
+          {phase === "review" ? (
+            <>
+              <label>
+                AI reply
+                <textarea
+                  rows={5}
+                  style={{ width: "100%" }}
+                  maxLength={800}
+                  value={edit}
+                  onChange={(e) => setEdit(e.target.value)}
+                />
+              </label>
+              {data.send ? (
+                <button
+                  disabled={busy || !edit.trim()}
+                  onClick={() => run("prepare", edit)}
+                >
+                  Review for sending
+                </button>
+              ) : (
+                <p>Draft only · sending locked for this session</p>
+              )}
+            </>
+          ) : (
+            <>
+              <p>
+                One real Telegram reply to your selected test contact from your
+                connected account
+              </p>
+              <pre style={{ whiteSpace: "pre-wrap" }}>{draft.text}</pre>
+              <button disabled={busy} onClick={() => run("back")}>
+                Back to edit
+              </button>
+              <button
+                className="stop"
+                disabled={busy}
+                onClick={() => run("send", draft.text)}
+              >
+                Approve and send one real reply
+              </button>
+            </>
+          )}
+          <button disabled={busy} onClick={() => run("reject")}>
+            Reject draft
+          </button>
+        </>
+      )}
+      {phase === "accepted" && (
+        <p>Telegram accepted the reply. Confirm receipt with the tester.</p>
+      )}
+      {phase === "uncertain" && <p>Check Telegram manually. Do not retry.</p>}
+      {error && <p role="alert">{error}</p>}
+    </article>
+  );
+}
+
 type Data = {
+  demo?: boolean;
+  controlled?: Control;
   receiver?: string;
   challenge?: string;
   business_status: string;
@@ -202,7 +332,7 @@ export function App() {
     return (
       <main>
         <header>
-          <span>Telegram · Receive only</span>
+          <span>Telegram · {d.demo ? "Controlled test" : "Receive only"}</span>
           <button
             className="stop"
             onClick={() => act("automation/emergency-stop")}
@@ -221,8 +351,10 @@ export function App() {
         </header>
         <h1>Test inbox</h1>
         <p>
-          No AI processing or outgoing messages. Session ends after five
-          minutes.
+          {d.demo
+            ? "Each live action requires approval."
+            : "No AI processing or outgoing messages."}{" "}
+          Session ends after five minutes.
         </p>
         {q.isError ? (
           <article>
@@ -249,6 +381,13 @@ export function App() {
                 <small>{new Date(e.created).toLocaleString()}</small>
               </article>
             ))}
+            {d.controlled && (
+              <Review
+                key={d.controlled.ticket + d.controlled.phase}
+                data={d.controlled}
+                refresh={() => q.refetch()}
+              />
+            )}
           </>
         )}
       </main>

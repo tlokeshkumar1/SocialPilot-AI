@@ -60,6 +60,11 @@ class Receiver:
     async def call(self, client, method, **payload):
         if self.stopped or method not in METHODS:
             raise Halt("Request blocked")
+        return await self._post(client, method, payload)
+
+    async def _post(self, client, method, payload):
+        if self.stopped:
+            raise Halt("Stopped")
         try:
             request = httpx.Request(
                 "POST",

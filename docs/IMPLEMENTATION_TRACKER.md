@@ -1,3 +1,9 @@
+# Controlled Telegram draft and manual reply
+
+- LIVE_VERIFIED (owner-reported) — previous receive-only session displayed one eligible Telegram test message. No reply sent. Earlier synthetic Lightning test is independent.
+- OFFLINE_VERIFIED — 98 backend tests passed (one pytest plugin deprecation warning), Ruff, Prettier, 1 frontend test, TypeScript and production build passed. Chromium passed the main dashboard, isolated receive-only inbox and mocked draft/edit/confirmation/send/stop workflows. Tests cover sender exclusion, explicit consent, duplicate attempts, budget, invalid output, editing, rejection, deletion, permission loss, stop, expiration and ambiguous delivery. Reproduce with python -m pytest -q and, after building frontend, PYTHONPATH=. python tests/polling_browser.py with Playwright Chromium.
+- BLOCKED pending separate approvals — new polling session, Telegram-originated Lightning inference and one real Telegram reply. No additional live requests or messages during development. [Windows runbook](../README.md#controlled-telegram-draft-and-optional-manual-reply).
+
 # Telegram receive-only dashboard
 
 - OFFLINE_VERIFIED — 86 backend tests passed with one deprecation warning, Ruff passed, 1 frontend test and production build passed. Both the existing Chromium workflow and the mocked receiver login, test card and emergency stop passed. Run the latter from backend with the frontend built, Playwright installed and PYTHONPATH=. via python tests/polling_browser.py.

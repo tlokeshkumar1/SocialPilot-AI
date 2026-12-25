@@ -99,3 +99,35 @@ Only after explicit approval for one live session run `.\.venv\Scripts\python.ex
 Sign in at http://127.0.0.1:18946 with that password. Login begins the checks and up to 40 polls within five minutes. Once Ready appears, privately share the displayed one-time phrase with the tester to send exactly once to the owner's personal account. If the connection event is missing, verification waits for the matching message. The receiver checks the current connection before display. Expect one test card. Edits and deletions remove content. Emergency stop or sign out clears the card and stops polling. Close with Ctrl+C even if you close the tab. Do not restart without renewed approval.
 
 This isolated SocialPilot dashboard uses session memory only, with no access to ordinary application history, AI or outbound endpoints. No public listener or webhook is needed.
+
+## Controlled Telegram draft and optional manual reply
+
+Stop the previous process with Ctrl+C. Keep the same backend directory and database. Confirm the single selected tester consents to the question being processed by NVIDIA. Revoke keys ever shared in chat and use a fresh dedicated key. Use only a trusted local terminal, never command-line arguments or chat for secrets.
+
+```powershell
+Set-Location D:\Projects\SocialPilot-AI
+git pull --ff-only origin main
+Set-Location frontend
+npm ci
+npm run build
+Set-Location ..\backend
+$env:LLM_PROVIDER="mock"
+$env:AUTOMATION_ENABLED="false"
+$env:DRY_RUN="true"
+$env:NVIDIA_MODEL="nvidia/nemotron-3.5-lightning-30b-a3b"
+$env:NVIDIA_DAILY_REQUEST_LIMIT="200"
+$env:NVIDIA_MAX_OUTPUT_TOKENS="256"
+.\.venv\Scripts\python.exe receive.py
+```
+
+After approval for another polling session choose **one** launch mode from backend.
+
+- Draft only with no send capability — `.\.venv\Scripts\python.exe receive.py --live --draft`
+- For a planned end-to-end demo with a separate final send decision — `.\.venv\Scripts\python.exe receive.py --live --draft --allow-one-reply`
+
+Type `APPROVE TEST POLLING`. Enter the numeric owner and tester IDs, new temporary dashboard password and bot token privately. The second mode also requires `ENABLE MANUAL SEND` to unlock review. Enter a fresh NVIDIA key at the hidden prompt. No provider requests until login.
+
+1. Sign in at http://127.0.0.1:18946. The same five-minute / 40-poll limit and webhook restrictions apply. Once Ready, privately give the tester the entire displayed question and session code to send once to the owner's account.
+2. Review the received card. Only after explicit inference approval choose **Generate AI Reply** and confirm one Lightning request. Only the fixed vacancy question goes to NVIDIA alongside system instructions and schema. Check intent, reply, latency and usage.
+3. Edit locally or reject. In the second mode **Review for sending** freezes the edited text for inspection. Back to edit invalidates that confirmation. Only after separate authorization for the exact reply choose **Approve and send one real reply**. Telegram acceptance does not prove receipt. Confirm privately with the tester. On uncertainty inspect Telegram manually and never retry.
+4. Emergency stop, close with Ctrl+C and disconnect the test bot when finished. Drafts expire in memory. Draft-only sessions cannot be upgraded. Starting over requires fresh approval, message and quota. Do not reset the database.

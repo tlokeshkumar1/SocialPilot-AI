@@ -58,3 +58,11 @@ The strict ConnectedBot workflow pauses in awaiting_review. Background recovery 
 ## Lightning update
 
 The active default is now nvidia/nemotron-3.5-lightning-30b-a3b. The old Nano and GPT-OSS guards remain. This supersedes previous mock-only probe instructions. The local CLI has a separate explicit single-call mode, no public HTTP route and no automatic retry. Use only the offline key check until separately authorized. The key check does not save a key. The one-shot guard is per database, not an account-wide billing control. A refusal, transport failure or invalid result is not an invitation to retry. Treat the actual endpoint compatibility as unverified. See LIVE_PLAN.md.
+
+## Controlled local exception
+
+The normal app remains mock and dry-run. Only the explicit receive.py --live --draft runner creates a private Lightning client. Its optional --allow-one-reply mode is a real manual delivery path, independent of the normal app's dry-run switch. Never expose this port. The operator must verify the selected chat in Telegram, ensure tester consent and enter independently known numeric IDs. The Telegram permission check cannot enumerate selected chats.
+
+One fresh session challenge is eligible. The only inference input from chat is the fixed recruitment question. No chat history or identifiers are transmitted to NVIDIA. The shared UTC usage counter caps requests at 200 per database. A local controlled_attempts table stores pseudonymous action digests and validated timing/token metrics, never text or credentials. Protect this database. Reservations survive failure and restarts. No automatic retries. Use one process and the same database.
+
+An authenticated one-use ticket advances each step. Edited text must match the frozen preview for the single Telegram sendMessage attempt. The target is server-pinned. Stop, observed edits/deletions, expired window or failed rights checks block subsequent dispatch. An in-flight request cannot be recalled and a remote change can race the final check. For uncertain outcomes verify manually. Provider acceptance is not a read receipt. See https://core.telegram.org/bots/api#sendmessage .
