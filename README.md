@@ -76,4 +76,4 @@ Use the README dependency installation steps. From frontend run npm ci and npm r
 
 Open Connections, enter synthetic chat 33 and select Check Telegram scope. Open Inbox. Only one synthetic hiring message should appear, without a draft. Choose Generate mock draft, edit it, then select Approve dry run. Check Activity and press Emergency stop. Stop the terminal with Ctrl+C. Temporary application records are discarded. The test is also available via PYTHONPATH=. python tests/rehearsal_browser.py with Playwright Chromium installed.
 
-The server default is now nvidia/nemotron-3-nano-30b-a3b for mock tests only. Existing private environment overrides take precedence. The hosted endpoint is deprecated. No alternative is selected automatically. See docs/LIVE_PLAN.md.
+The new default is nvidia/nemotron-3.5-lightning-30b-a3b. Existing private environment overrides take precedence. The application stays in mock mode. Follow the Windows offline credential check before requesting approval. See docs/LIVE_PLAN.md.

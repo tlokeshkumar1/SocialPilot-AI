@@ -654,7 +654,9 @@ export function App() {
                 "nvidia/nemotron-3-nano-30b-a3b",
               ].includes(d.model)
                 ? "Hosted endpoint deprecated. "
-                : "Availability unverified. "}
+                : d.model === "nvidia/nemotron-3.5-lightning-30b-a3b"
+                  ? "Lightning · JSON schema · thinking off · account access unverified. "
+                  : "Availability unverified. "}
               Live inference remains blocked.
             </p>
           </article>

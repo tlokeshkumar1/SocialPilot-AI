@@ -11,6 +11,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from . import vault
 
+LIGHTNING = "nvidia/nemotron-3.5-lightning-30b-a3b"
 NANO = "nvidia/nemotron-3-nano-30b-a3b"
 DEPRECATED = {NANO, "openai/gpt-oss-20b"}
 
@@ -23,7 +24,7 @@ class Settings(BaseSettings):
         "https://integrate.api.nvidia.com/v1", "https://integrate.api.nvidia.com/v1/"
     ] = "https://integrate.api.nvidia.com/v1"
     nvidia_api_key: SecretStr = SecretStr("")
-    nvidia_model: str = Field(NANO, pattern=r"^[\w.-]+/[\w.-]+$")
+    nvidia_model: str = Field(LIGHTNING, pattern=r"^[\w.-]+/[\w.-]+$")
     nvidia_daily_request_limit: int = Field(200, ge=1, le=200)
     nvidia_max_output_tokens: int = Field(256, ge=32, le=2048)
     nvidia_timeout_seconds: float = Field(30, gt=0, le=90)
@@ -195,6 +196,15 @@ class Nim:
                 ),
             ],
         )
+        if s.nvidia_model == LIGHTNING:
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
+            payload["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "socialpilot_draft",
+                    "schema": Result.model_json_schema(),
+                },
+            }
         if s.nvidia_model == NANO:
             payload["chat_template_kwargs"] = {"thinking": False}
         key = s.nvidia_api_key.get_secret_value()
@@ -217,6 +227,10 @@ class Nim:
                             headers={"Authorization": "Bearer " + key},
                             json=payload,
                         )
+                    self.metrics = {
+                        "http": r.status_code,
+                        "latency_ms": round((time.monotonic() - started) * 1000),
+                    }
                     if r.status_code == 429:
                         after = r.headers.get("retry-after", "")
                         if after and (not after.isdigit() or int(after) > 8):

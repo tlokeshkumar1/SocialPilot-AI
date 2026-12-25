@@ -1,3 +1,12 @@
+# Lightning integration · awaiting private key setup
+
+Continued ad7d718. This is a model migration on main. Historical deprecation notes below concern earlier models. No live approval given.
+
+- OFFLINE_VERIFIED — nvidia/nemotron-3.5-lightning-30b-a3b is the selected default. Schema and non-thinking request fixtures, returned identity, quota, failures, no-retry and local credential check covered. The app remains mock and dry-run with automation disabled and daily limit 200.
+- OFFLINE_VERIFIED — 75 backend tests, 1 frontend test, web build, browser checks and one isolated Telegram rehearsal passed. Temporary PostgreSQL migration and Redis worker probe passed. See docs/evidence/lightning.
+- BLOCKED — NVIDIA account compatibility and real response metrics. User requested no network test before private key setup. Use docs/LIVE_PLAN.md on Windows. No Oracle or Windows target connected here. Request separate approval after key setup.
+- BLOCKED — live Telegram connection, private-message inference and one outbound reply each need their own gate. No real messages, no live inference, no deployment and no production credentials supplied. Native Windows execution and permanent ARM64 hosting remain unverified.
+
 # SocialPilot AI · checkpoint 05
 
 Continued GitHub main 13f493c. Evidence under docs/evidence/05. No provider or infrastructure activation was authorized. No LIVE_VERIFIED results.

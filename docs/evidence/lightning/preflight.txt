@@ -1,0 +1,1 @@
+OFFLINE: Lightning, 256 output tokens, thinking disabled, JSON schema, one request maximum. No network or credential access by probe.

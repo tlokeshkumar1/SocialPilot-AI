@@ -1,12 +1,26 @@
-# First controlled demonstration
+# Lightning demonstration · current gate is offline only
 
-No activation is authorized. Checkpoint 04 uses mocks. Never paste provider tokens into chat, URLs in a browser, source files or the dashboard. Keep global automation disabled and dry run enabled. Use a new isolated test database and vault. Do not use real contacts to test setup.
+NVIDIA lists nvidia/nemotron-3.5-lightning-30b-a3b and structured output at https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b . The prototype listing does not verify this account's entitlement, quota or price. The request uses the chat completions endpoint, non-streaming JSON schema from app.ai.Result, enable_thinking=false and 256 output tokens. The published example uses a larger budget with thinking on. Our exact settings and model ID returned by the service have not been live tested. No silent fallback.
 
-## Checkpoint 05 decision gate
+## Windows laptop setup, no inference
 
-Both the old GPT-OSS endpoint and the requested Nemotron 3 Nano endpoint carry an explicit NVIDIA deprecation notice. The public API examples for https://build.nvidia.com/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning and https://build.nvidia.com/nvidia/nemotron-3-ultra-550b-a55b are alternatives to evaluate only after owner selection. Do not infer free access or account quota from the catalog. Revisit reasoning parameters and budget for the selected model. Do not force a replacement through a configuration override.
+Use a private, trusted PowerShell terminal, Python 3.12 and an up-to-date clean checkout of main. From the repository root run
 
-On the confirmed private Linux host, install backend dependencies, create separate private vault and key locations as described in SECURITY.md, and run python -m app.vault nvidia_api_key from backend. Enter the key at the hidden prompt only. Keep raw secrets out of chat and shell history. Confirm only that provisioning succeeded. Verify server OS, resources, ports, certificates, PostgreSQL, Redis and backup before authorizing ingress.
+```powershell
+Set-Location backend
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m app.probe
+.\.venv\Scripts\python.exe -m app.probe --check-key
+```
+
+Keep LLM_PROVIDER=mock, AUTOMATION_ENABLED=false and DRY_RUN=true. If a private .env still selects Nano or GPT-OSS, update only NVIDIA_MODEL to nvidia/nemotron-3.5-lightning-30b-a3b. Leave NVIDIA_API_KEY empty. Generate a dedicated key through the official model page. Paste only at the hidden prompt, never in chat, logs, command arguments or Git. The local check accepts plausible input and discards it. It cannot check credentials against NVIDIA. No Linux vault setup is needed for this one-shot path. Do not use shell transcription.
+
+## Approval required before proceeding
+
+After local setup report only that the check passed. Request separate explicit approval for one NVIDIA call with “Could we discuss a Python developer vacancy?” and no private context. Only after approval use the same Python command with --live-once on the same machine and database. Read the confirmation, type the exact required phrase and enter the key privately again. Never enable the web service's NIM provider for this test. The runner overrides provider only in memory. It records a single durable reservation before I/O, charges the UTC daily counter, sends at most one request and never retries. Failure consumes the reservation. Do not switch databases or delete the reservation to repeat it. Only report sanitized metrics and whether validation passed. Model mismatch, incomplete tokens or invalid JSON fail closed.
+
+## Telegram preparation
 
 Use the verified @BotFather on Telegram. Create a new dedicated bot with /newbot and enable connected business or Secretary Mode under its settings if available. Store its token via python -m app.vault telegram_bot_token. Do not register a webhook yet. Do not connect the personal account if the client cannot restrict access to the one consenting private chat. No live adapter is armed. The first outbound approval must contain the final text and exact intended recipient in a private session. End the test by removing the connection and webhook and revoking the dedicated token.
 
@@ -14,12 +28,6 @@ Use the verified @BotFather on Telegram. Create a new dedicated bot with /newbot
 
 1. Run the README development setup on loopback. In Contacts enable only demo:visitor in DRAFT_ONLY. Simulate a synthetic hiring enquiry, review it in Approvals and approve the simulation. Check Activity. In Connections try Test mock reply. Check Telegram scope should refuse a missing grant.
 2. From backend run python -m pytest -q -k "connected_demo or probe_once or instagram_lifecycle". The connected bot fixture exercises an isolated grant, identity mismatch, webhook configuration, a sequence reset, two senders, duplicate updates, a single reviewed draft, one simulated delivery and revocation. The synthetic inference fixture reserves once and denies a repeat. No external credentials are required.
-
-## NVIDIA gate
-
-1. BLOCKED. The official catalog at https://build.nvidia.com/nvidia/nemotron-3-nano-30b-a3b marks the endpoint deprecated. Confirm account availability and request schema or obtain approval for a supported replacement. Keep the configured model unchanged until then.
-2. Obtain explicit approval for one synthetic request, cost, provider and model. Review the mock-only guard in app/probe.py and the deprecation guard in app/ai.py before implementing a separately authorized one-shot runner. Do not switch the shared service to live. Load a revocable key only in that process.
-3. Use the fixed synthetic vacancy question, no private context, a fresh dedicated database, one reservation, no retry, a durable single-use reservation plus UTC daily accounting and the shared 200-attempt cap. Stop after any outcome. Check finish reason, JSON, token counts including reasoning, approval flag and latency. Do not save raw outputs or reasoning. Remove access after the test.
 
 ## One Telegram conversation
 

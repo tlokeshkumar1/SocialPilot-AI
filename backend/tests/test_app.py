@@ -757,8 +757,10 @@ async def test_probe_once(api):
     def handler(req):
         obj = json.loads(req.content)
         assert (
-            obj["model"] == "nvidia/nemotron-3-nano-30b-a3b"
-            and obj["chat_template_kwargs"] == {"thinking": False}
+            obj["model"] == "nvidia/nemotron-3.5-lightning-30b-a3b"
+            and obj["chat_template_kwargs"] == {"enable_thinking": False}
+            and obj["response_format"]["json_schema"]["schema"]
+            == ai.Result.model_json_schema()
             and obj["max_tokens"] == 256
             and obj["stream"] is False
         )
@@ -1004,7 +1006,7 @@ async def test_one_shot_failure(api, case):
         return httpx.Response(
             200,
             json={
-                "model": "other" if case == "model" else ai.NANO,
+                "model": "other" if case == "model" else ai.LIGHTNING,
                 "choices": [
                     {
                         "finish_reason": "stop",
@@ -1026,3 +1028,20 @@ async def test_one_shot_failure(api, case):
             await synthetic(httpx.MockTransport(handler), cfg)
     assert calls == [True]
     assert (await dash(api))["usage"][0]["attempts"] == 1
+
+
+async def test_private_local_key_check(monkeypatch, capsys):
+    import getpass
+    import sys
+
+    from app import probe
+
+    key = secrets.token_urlsafe(32)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
+    monkeypatch.setattr(getpass, "getpass", lambda prompt: key)
+    monkeypatch.setattr(probe, "synthetic", AsyncMock(side_effect=AssertionError))
+    await probe.run(check_key=True)
+    probe.synthetic.assert_not_called()
+    output = capsys.readouterr()
+    assert "discarded" in output.out and key not in output.out + output.err
