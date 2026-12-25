@@ -69,3 +69,11 @@ Android signing preparation uses mobile/eas.json internal with local credentials
 Read docs/LIVE_PLAN.md before any activation. The NVIDIA catalog now labels this endpoint deprecated. Keep mock mode. Run the connected Telegram rehearsal from backend with python -m pytest -q -k connected_demo. Open Connections to exercise the mock reply and contact scope checks. No live accounts are registered.
 
 For Android use Node 24 and npm ci --legacy-peer-deps from mobile with the committed lockfile. Run npm audit, npm run check, npx expo install --check, then CI=1 EXPO_OFFLINE=1 npx expo export --platform android. Verify the application ID and private signing certificate against the intended release. Follow the internal local build procedure above only with authorized credentials. Use the Android SDK and JDK supported by Expo 58, record SDK and tool versions, verify the output using apksigner verify --verbose --print-certs and compare the certificate digest before installation. This workflow has not produced a signed APK.
+
+## Checkpoint 05 · run the one-contact rehearsal
+
+Use the README dependency installation steps. From frontend run npm ci and npm run build. From backend, activate your Python environment and run python rehearse.py. Choose a new disposable password of 12 or more characters at the hidden prompt. Use http://127.0.0.1:18945 on the same machine. The rehearsal uses an isolated temporary database, no provider credentials and a simulated connected business bot.
+
+Open Connections, enter synthetic chat 33 and select Check Telegram scope. Open Inbox. Only one synthetic hiring message should appear, without a draft. Choose Generate mock draft, edit it, then select Approve dry run. Check Activity and press Emergency stop. Stop the terminal with Ctrl+C. Temporary application records are discarded. The test is also available via PYTHONPATH=. python tests/rehearsal_browser.py with Playwright Chromium installed.
+
+The server default is now nvidia/nemotron-3-nano-30b-a3b for mock tests only. Existing private environment overrides take precedence. The hosted endpoint is deprecated. No alternative is selected automatically. See docs/LIVE_PLAN.md.

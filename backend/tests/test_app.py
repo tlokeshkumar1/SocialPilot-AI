@@ -757,7 +757,8 @@ async def test_probe_once(api):
     def handler(req):
         obj = json.loads(req.content)
         assert (
-            obj["model"] == "openai/gpt-oss-20b"
+            obj["model"] == "nvidia/nemotron-3-nano-30b-a3b"
+            and obj["chat_template_kwargs"] == {"thinking": False}
             and obj["max_tokens"] == 256
             and obj["stream"] is False
         )
@@ -769,6 +770,7 @@ async def test_probe_once(api):
         return httpx.Response(
             200,
             json={
+                "model": cfg.nvidia_model,
                 "choices": [
                     {
                         "finish_reason": "stop",
@@ -780,6 +782,7 @@ async def test_probe_once(api):
                 ],
                 "usage": {
                     "total_tokens": 100,
+                    "prompt_tokens": 50,
                     "completion_tokens": 50,
                     "completion_tokens_details": {"reasoning_tokens": 20},
                 },
@@ -787,7 +790,11 @@ async def test_probe_once(api):
         )
 
     transport = httpx.MockTransport(handler)
-    out, tokens = await synthetic(transport, cfg)
+    metrics = {}
+    out, tokens = await synthetic(transport, cfg, metrics)
+    assert (
+        metrics["http"] == 200 and metrics["input"] == 50 and metrics["reasoning"] == 20
+    )
     assert tokens == 100 and "private" not in out.model_dump_json()
     with pytest.raises(ai.Unavailable):
         await synthetic(transport, cfg)
@@ -906,7 +913,13 @@ async def test_connected_demo(api, monkeypatch, caplog):
             },
         )
     rows = (await dash(api))["events"]
-    assert len(rows) == 1 and rows[0]["state"] == "draft" and not sent
+    assert len(rows) == 1 and rows[0]["state"] == "awaiting_review" and not sent
+    await a.drain()
+    assert (await dash(api))["events"][0]["state"] == "awaiting_review"
+    route = "draft/" + rows[0]["id"]
+    assert (await api.post(route)).status_code == 200
+    assert (await api.post(route)).status_code == 409
+    assert (await dash(api))["events"][0]["state"] == "draft" and not sent
     await api.post(
         "approvals/" + rows[0]["id"],
         json={"action": "approve", "reply": "Please share details"},
@@ -975,3 +988,41 @@ async def test_instagram_lifecycle(api, tmp_path, monkeypatch):
     assert vault.get("instagram_access_token") == token + "2"
     assert (await api.post("setup/instagram/revoke")).status_code == 200
     assert not vault.get("instagram_access_token")
+
+
+@pytest.mark.parametrize("case", ["rate", "model", "intent"])
+async def test_one_shot_failure(api, case):
+    from app.probe import synthetic
+
+    cfg = ai.Settings(nvidia_api_key=secrets.token_hex(32))
+    calls = []
+
+    def handler(req):
+        calls.append(True)
+        if case == "rate":
+            return httpx.Response(429)
+        return httpx.Response(
+            200,
+            json={
+                "model": "other" if case == "model" else ai.NANO,
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {
+                            "content": ai.mock("hello", "unknown").model_dump_json()
+                        },
+                    }
+                ],
+                "usage": {
+                    "prompt_tokens": 40,
+                    "completion_tokens": 20,
+                    "total_tokens": 60,
+                },
+            },
+        )
+
+    for _ in range(2):
+        with pytest.raises(ai.Unavailable):
+            await synthetic(httpx.MockTransport(handler), cfg)
+    assert calls == [True]
+    assert (await dash(api))["usage"][0]["attempts"] == 1

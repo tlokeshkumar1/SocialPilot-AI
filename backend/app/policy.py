@@ -202,7 +202,11 @@ async def accept(m: Incoming):
         count = await c.scalar(
             db.events.select()
             .with_only_columns(func.count(db.events.c.id))
-            .where(db.events.c.state.in_(["draft", "received", "queued"]))
+            .where(
+                db.events.c.state.in_(
+                    ["draft", "received", "queued", "awaiting_review"]
+                )
+            )
         )
         if count >= ai.cfg.queue_limit:
             raise HTTPException(503, "Queue at capacity", headers={"Retry-After": "60"})
@@ -211,7 +215,10 @@ async def accept(m: Incoming):
                 id=eid,
                 contact=key,
                 created=db.now(),
-                state="received",
+                state="awaiting_review"
+                if key.startswith("business:")
+                and isinstance(telegram.bot, telegram.ConnectedBot)
+                else "received",
                 body={"text": m.text, "sent_at": m.sent_at, "source_id": m.source_id},
             )
         )
@@ -240,13 +247,15 @@ async def recover():
         await resume(eid)
 
 
-async def resume(eid):
+async def resume(eid, *, review=False):
     async with gate():
         async with db.engine.begin() as c:
             row = (
                 await c.execute(
                     db.events.select().where(
-                        db.events.c.id == eid, db.events.c.state == "received"
+                        db.events.c.id == eid,
+                        db.events.c.state
+                        == ("awaiting_review" if review else "received"),
                     )
                 )
             ).first()
@@ -331,7 +340,10 @@ async def resume(eid):
                 state, body = "cancelled", {}
             await c.execute(
                 db.events.update()
-                .where(db.events.c.id == eid, db.events.c.state == "received")
+                .where(
+                    db.events.c.id == eid,
+                    db.events.c.state == ("awaiting_review" if review else "received"),
+                )
                 .values(state=state, body=body)
             )
             await record(c, state)

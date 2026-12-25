@@ -252,7 +252,9 @@ async def updates(ws: WebSocket):
 
 
 async def cancel(c, key=None, business=False):
-    q = db.events.update().where(db.events.c.state.in_(["received", "draft", "queued"]))
+    q = db.events.update().where(
+        db.events.c.state.in_(["received", "draft", "queued", "awaiting_review"])
+    )
     if business:
         q = q.where(db.events.c.contact.like("business:%"))
     if key:
@@ -618,12 +620,23 @@ async def purge():
     await expire()
 
 
+@app.post(prefix + "/draft/{eid}", dependencies=protected)
+async def draft(eid: str):
+    if ai.cfg.llm_provider != "mock":
+        raise HTTPException(403)
+    result = await p.resume(eid, review=True)
+    if result in ("blocked", "duplicate"):
+        raise HTTPException(409)
+    return {"state": result, "mode": "mock"}
+
+
 @app.post(prefix + "/setup/nvidia", dependencies=protected)
 async def check_model():
     return {
         "model": ai.cfg.nvidia_model,
         "configured": bool(ai.cfg.nvidia_api_key.get_secret_value()),
         "test": "local mock",
+        "deprecated": ai.cfg.nvidia_model in ai.DEPRECATED,
         "sample": ai.mock("job", "recruitment"),
     }
 

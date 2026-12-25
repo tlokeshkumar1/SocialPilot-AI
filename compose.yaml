@@ -6,6 +6,8 @@ x-app: &app
     DATABASE_URL: postgresql+asyncpg://pilot:${POSTGRES_PASSWORD:?supply hex password}@db/pilot
     REDIS_URL: redis://cache:6379/0
     LLM_PROVIDER: mock
+    NVIDIA_MODEL: ${NVIDIA_MODEL:-nvidia/nemotron-3-nano-30b-a3b}
+    NVIDIA_DAILY_REQUEST_LIMIT: 200
     DRY_RUN: "true"
     AUTOMATION_ENABLED: "false"
   depends_on:

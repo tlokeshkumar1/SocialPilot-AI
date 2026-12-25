@@ -206,6 +206,11 @@ export function App() {
         <article key={e.id}>
           <div className="row">
             <b>{e.contact}</b>
+            {e.state === "awaiting_review" && (
+              <button onClick={() => act("draft/" + e.id)}>
+                Generate mock draft
+              </button>
+            )}
             {e.state === "uncertain" && (
               <small>
                 Check provider history first. Neither choice resends.
@@ -643,8 +648,14 @@ export function App() {
               Test mock reply
             </button>
             <p>
-              The configured NVIDIA endpoint is deprecated. Live inference
-              remains blocked.
+              Model · {d.model} · {d.provider}.{" "}
+              {[
+                "openai/gpt-oss-20b",
+                "nvidia/nemotron-3-nano-30b-a3b",
+              ].includes(d.model)
+                ? "Hosted endpoint deprecated. "
+                : "Availability unverified. "}
+              Live inference remains blocked.
             </p>
           </article>
         )}

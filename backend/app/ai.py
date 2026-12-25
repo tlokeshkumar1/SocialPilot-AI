@@ -11,6 +11,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from . import vault
 
+NANO = "nvidia/nemotron-3-nano-30b-a3b"
+DEPRECATED = {NANO, "openai/gpt-oss-20b"}
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -20,7 +23,7 @@ class Settings(BaseSettings):
         "https://integrate.api.nvidia.com/v1", "https://integrate.api.nvidia.com/v1/"
     ] = "https://integrate.api.nvidia.com/v1"
     nvidia_api_key: SecretStr = SecretStr("")
-    nvidia_model: str = Field("openai/gpt-oss-20b", pattern=r"^[\w.-]+/[\w.-]+$")
+    nvidia_model: str = Field(NANO, pattern=r"^[\w.-]+/[\w.-]+$")
     nvidia_daily_request_limit: int = Field(200, ge=1, le=200)
     nvidia_max_output_tokens: int = Field(256, ge=32, le=2048)
     nvidia_timeout_seconds: float = Field(30, gt=0, le=90)
@@ -164,14 +167,15 @@ class Nim:
         self.until = 0
         self.errors = 0
 
-    async def infer(self, data, reserve):
+    async def infer(self, data, reserve, *, single=False):
+        self.metrics = {}
         s = self.s
         if time.monotonic() < self.until:
             raise Unavailable
         if self.transport is None and (
             s.llm_provider != "nim"
             or not s.nvidia_api_key.get_secret_value()
-            or s.nvidia_model == "openai/gpt-oss-20b"
+            or s.nvidia_model in DEPRECATED
         ):
             raise Unavailable
         payload = dict(
@@ -191,6 +195,8 @@ class Nim:
                 ),
             ],
         )
+        if s.nvidia_model == NANO:
+            payload["chat_template_kwargs"] = {"thinking": False}
         key = s.nvidia_api_key.get_secret_value()
         async with httpx.AsyncClient(
             transport=self.transport,
@@ -199,11 +205,12 @@ class Nim:
                 s.nvidia_timeout_seconds, connect=min(5, s.nvidia_timeout_seconds)
             ),
         ) as client:
-            for i in range(3):
+            for i in range(1 if single else 3):
                 if not await reserve():
                     raise Unavailable
                 delay = 2**i
                 try:
+                    started = time.monotonic()
                     async with asyncio.timeout(s.nvidia_timeout_seconds):
                         r = await client.post(
                             s.nvidia_base_url.rstrip("/") + "/chat/completions",
@@ -224,6 +231,10 @@ class Nim:
                         break
                     else:
                         obj = r.json()
+                        if obj.get("model", s.nvidia_model) != s.nvidia_model or (
+                            single and obj.get("model") != s.nvidia_model
+                        ):
+                            break
                         choice = obj["choices"][0]
                         if choice.get("finish_reason") != "stop":
                             break
@@ -247,6 +258,29 @@ class Nim:
                             break
                         if not 0 <= tokens <= 1000000:
                             break
+                        prompt = usage.get("prompt_tokens")
+                        if single and (
+                            type(prompt) is not int
+                            or prompt <= 0
+                            or completion <= 0
+                            or prompt + completion != tokens
+                            or out.intent != "recruitment"
+                            or out.suggested_action != "draft"
+                            or not out.reply.strip()
+                            or out.risk_level != "low"
+                        ):
+                            break
+                        self.metrics = {
+                            "model": obj.get("model"),
+                            "http": r.status_code,
+                            "latency_ms": round((time.monotonic() - started) * 1000),
+                            "input": prompt,
+                            "output": completion,
+                            "reasoning": (
+                                usage.get("completion_tokens_details") or {}
+                            ).get("reasoning_tokens"),
+                            "total": tokens,
+                        }
                         self.errors = 0
                         return out, tokens
                 except (httpx.TransportError, TimeoutError):
@@ -260,7 +294,7 @@ class Nim:
                     OverflowError,
                 ):
                     break
-                if i < 2:
+                if not single and i < 2:
                     await asyncio.sleep(delay)
         self.errors += 1
         if self.errors >= 3:

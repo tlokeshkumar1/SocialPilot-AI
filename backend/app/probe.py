@@ -1,23 +1,38 @@
 """Single synthetic request. No public endpoint. Mock transport required while deprecated."""
 
 import httpx
+from sqlalchemy.exc import IntegrityError
 
 from . import ai, db
 
 
-async def synthetic(transport, settings):
+async def synthetic(transport, settings, diagnostics=None):
     if (
         not isinstance(transport, httpx.MockTransport)
-        or settings.nvidia_model != "openai/gpt-oss-20b"
+        or settings.nvidia_model != ai.NANO
     ):
         raise ai.Unavailable
     day = db.today()
 
     async def reserve():
-        if not await db.count("probe-" + day, 1):
+        try:
+            async with db.engine.begin() as c:
+                await c.execute(
+                    db.connections.insert().values(
+                        id="synthetic-test-05", rights={"reserved": day}
+                    )
+                )
+        except IntegrityError:
             return False
         return await db.count(day, settings.nvidia_daily_request_limit)
 
-    return await ai.Nim(settings, transport).infer(
-        {"message": "Could we discuss a Python developer vacancy?"}, reserve
+    client = ai.Nim(settings, transport)
+    result, tokens = await client.infer(
+        {"message": "Could we discuss a Python developer vacancy?"},
+        reserve,
+        single=True,
     )
+    await db.count(day, settings.nvidia_daily_request_limit, tokens)
+    if diagnostics is not None:
+        diagnostics.update(client.metrics)
+    return result, tokens

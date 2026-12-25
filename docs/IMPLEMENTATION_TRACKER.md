@@ -1,3 +1,20 @@
+# SocialPilot AI · checkpoint 05
+
+Continued GitHub main 13f493c. Evidence under docs/evidence/05. No provider or infrastructure activation was authorized. No LIVE_VERIFIED results.
+
+| Area | Status | Results |
+|---|---|---|
+| Model migration | OFFLINE_VERIFIED | Environment, Compose, settings, request adapter and UI use the requested Nano ID for mock validation. Public NVIDIA listing marks this hosted endpoint deprecated. No silent replacement. |
+| Synthetic validation | OFFLINE_VERIFIED | Mock HTTP checks for identity, intent, token accounting, latency field, JSON, timeout and failure limits. The dedicated test reserves once and never retries. |
+| Dashboard rehearsal | OFFLINE_VERIFIED | backend/rehearse.py and tests/rehearsal_browser.py used Chromium and a disposable database. One synthetic business event survived deduplication and sender exclusion. No draft before owner action. One manual edit, simulated approval and stop. |
+| Regression | OFFLINE_VERIFIED | 74 backend tests, 1 Vitest test, web build, existing browser workflow, new rehearsal and Ruff passed. Temporary PostgreSQL migration and Redis worker probe passed, including 200/225 reservations. |
+| Live NVIDIA | BLOCKED | No model replacement selected, no account credentials or authorization. HTTP status, actual model identity, quality, latency and usage unmeasured. Zero live attempts. |
+| Target server | BLOCKED | Only the development workspace was accessible. Debian 13 x86_64, 9.7 GiB RAM, about 7.4 GiB available. Docker and Compose absent. No PostgreSQL or Redis listener, no listeners on 80, 443, 8000, 5173 or 18945 before tests. No verified HTTPS ingress. Temporary services stopped. No access to the intended target was established. |
+| Telegram live | BLOCKED | No dedicated live credentials, pinned consent, public ingress, live network transport or individual approvals. No real inbound message, delivery or connection to revoke. See LIVE_PLAN.md. |
+| Separate tracks | BLOCKED | ARM64 runtime, signed APK and WhatsApp eligibility remain blocked. Instagram remains IN_PROGRESS with offline fixtures. |
+
+Historical records follow.
+
 # SocialPilot AI · checkpoint 04
 
 Continued main 7591a89. No LIVE_VERIFIED operations. Results in docs/evidence/04 supersede earlier audits. See SECURITY.md for the dependency paths and LIVE_PLAN.md for next steps.

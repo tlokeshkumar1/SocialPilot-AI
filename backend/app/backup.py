@@ -27,7 +27,7 @@ def copy(source, target, restore=False):
                         "update owners set settings=json_set(settings,'$.stop',json('true'),'$.platforms',json('[]'))"
                     )
                     dst.execute(
-                        "update events set state='cancelled',body='{}' where state in ('received','queued','draft')"
+                        "update events set state='cancelled',body='{}' where state in ('received','queued','draft','awaiting_review')"
                     )
                     dst.execute(
                         "update outbox set state='cancelled' where state in ('pending','dispatching')"
