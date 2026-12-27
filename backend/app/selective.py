@@ -611,6 +611,28 @@ class Selective(Receiver):
                 if reason:
                     card.update(state="review required", reason=reason, reply="")
                     return
+            # Keep only a complete greeting from an otherwise validated draft.
+            # Never synthesize a replacement, retry inference or release a held card.
+            if (
+                self.continuous
+                and r.mode == "Auto reply"
+                and r.simple_greetings
+                and out.intent == "casual"
+                and not out.requires_approval
+                and out.confidence >= 0.5
+                and re.fullmatch(conversation.GREETING, conversation.clean(text))
+            ):
+                greeting = re.fullmatch(
+                    rf"({conversation.GREETING}[!.]+)\s+[^.!?\n]+\?",
+                    out.reply.strip(),
+                    re.I | re.ASCII,
+                )
+                if greeting:
+                    shortened = out.model_copy(update={"reply": greeting[1]})
+                    if self.safe(shortened.reply) and not conversation.issue(
+                        payload, shortened
+                    ):
+                        out = shortened
             card.update(reply=LABEL + out.reply.strip(), state=r.mode)
             if r.mode == "Auto reply":
                 hold = ""

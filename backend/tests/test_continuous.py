@@ -76,3 +76,45 @@ async def test_timeout_locks_session(continuous):
     await f.batch(f.msg(text="job"))
     assert f.rx.stopped and "22" in f.rx.s["uncertain"]
     assert len(f.sent) == 1
+
+
+@pytest.mark.parametrize(
+    "enabled,message,reply,approval,expected",
+    [
+        (True, "Hi Bro", "Hey! How’s it going?", False, "Hey!"),
+        (True, "Hello", "Hi there! How are you?", False, "Hi there!"),
+        (False, "Hi Bro", "Hey! How’s it going?", False, None),
+        (True, "Hi Bro", "Hey! How’s it going?", True, None),
+        (True, "How are you bro?", "Hey! How’s it going?", False, None),
+        (True, "Hi Bro", "Hey! I'm free. How are you?", False, None),
+        (True, "Hi Bro", "How’s it going?", False, None),
+    ],
+)
+async def test_continuous_greeting_dispatch(
+    continuous, enabled, message, reply, approval, expected
+):
+    f = continuous
+    f.set(simple_greetings=enabled, memory=1)
+    f.draft_override = dict(
+        intent="casual",
+        reply=reply,
+        language="english",
+        confidence=0.95,
+        requires_approval=approval,
+        risk_level="low",
+        suggested_action="draft",
+    )
+    await f.batch(f.msg(text=message))
+    assert len(f.inputs) == 1
+    if expected is None:
+        assert not f.sent
+        return
+    assert len(f.sent) == 1
+    sent = f.sent[0]
+    assert sent["chat_id"] == 22 and sent["business_connection_id"] == "alpha"
+    assert sent["reply_parameters"] == dict(
+        message_id=5, allow_sending_without_reply=False
+    )
+    assert sent["text"] == LABEL + expected
+    assert f.rx.cards["22"]["state"] == "accepted"
+    assert f.rx.s["history"]["22"] == [[message, LABEL + expected]]

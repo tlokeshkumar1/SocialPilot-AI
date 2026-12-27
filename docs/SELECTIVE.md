@@ -40,7 +40,7 @@ Record only the outcome, attempt counts, disclosure and tester confirmation. Sto
 
 A held draft uses the pilot's single inference. The daily NVIDIA counter is separate. A later message cannot get a second draft, and changing modes cannot release the held one. Check Telegram directly if a send is uncertain. Stop, close the process and obtain separate approval before another run.
 
-For a newly approved run, configure the pinned tester while stopped. Choose Auto reply, enable **Allow simple greetings in Auto reply** and save. The exception defaults off. Both the input and generated text must be greetings alone. For example, an offer of help appended to a greeting still needs review. The model must classify the draft as casual and low risk without requesting approval. The original permission, timing, disclosure and takeover checks still apply. If a full draft needs manual approval, select Manual approval before starting a separate run.
+For a newly approved run, configure the pinned tester while stopped. Choose Auto reply, enable **Allow simple greetings in Auto reply** and save. The exception defaults off. In the one-attempt pilot, both the input and generated text must be greetings alone. For example, an offer of help appended to a greeting still needs review. The model must classify the draft as casual and low risk without requesting approval. The original permission, timing, disclosure and takeover checks still apply. If a full draft needs manual approval, select Manual approval before starting a separate run.
 
 ## Limited live gate
 
@@ -72,3 +72,8 @@ This is a separate opt-in live runner. Keep the same consenting tester. First ve
 After rebuilding the frontend, from backend run `.\.venv\Scripts\python.exe selective.py --continuous`. The existing pilot profile is required. Unlock it locally and use a new dashboard password. Open http://127.0.0.1:18946 and review the saved rule before selecting Start continuous replies. Polling acknowledges updates. Eligible text, instructions and enabled memory are shared with NVIDIA. Each accepted auto reply is labeled. Stop other receivers before use.
 
 There is no five-minute or one-attempt cap in this mode. The default rule allows three replies per hour with a 60-second cooldown. Rate-limited messages are skipped. Start with memory zero. Use two synthetic recruitment questions separated by more than the cooldown. A review hold is valid. Casual conversation still requires review except eligible opt-in greetings. Personal takeover pauses the rule. Permission errors and uncertain delivery stop the session. Never retry an uncertain send. Emergency stop then Ctrl+C ends the runner. Restart explicitly to resume. No automatic background startup or network retry.
+
+
+### Continuous greeting delivery
+
+With simple greetings enabled in Auto reply, a fresh plain greeting can receive just the greeting portion of a validated casual draft. If a complete greeting ends in a period or exclamation mark and a single follow-up question follows, the runner drops that question and validates the greeting again. The dashboard, Telegram request and optional memory use the same AI-labeled text. Drafts requesting approval, personal questions and ambiguous responses remain held. No earlier held messages are replayed.
