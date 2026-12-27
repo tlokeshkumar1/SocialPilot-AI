@@ -45,6 +45,7 @@ async def lab(monkeypatch, tmp_path):
         result.update(
             intent="casual", reply=state.get("reply", "Cheppu, enti sangathulu?")
         )
+        result.update(state.get("reading", {}))
         content = json.dumps(result)
         if state.get("fence"):
             content = "```json\n" + content + "\n```"
@@ -279,23 +280,36 @@ async def test_dynamic_draft_without_facts(lab, message, monkeypatch):
     assert len(calls) == 1
 
 
-@pytest.mark.parametrize("mismatch", [False, True])
-async def test_model_bound_to_ticket(lab, mismatch):
-    c, runner, calls, state, _ = lab
-    state["expected"] = ai.COMPARISON_MODEL
-    if mismatch:
-        state["returned"] = ai.LIGHTNING
-    request = dict(message="thu kasia hoo", comparison=True)
+@pytest.mark.parametrize(
+    "source,message,normalized,meaning",
+    [
+        ("romanized_telugu", "thinava", "తిన్నావా", "Have you eaten?"),
+        ("hinglish", "apka pappa kaise hei", "आपके पापा कैसे हैं", "How is your father?"),
+    ],
+)
+async def test_reading(lab, source, message, normalized, meaning):
+    c, _, calls, state, _ = lab
+    state["reading"] = dict(normalized=normalized, meaning=meaning, language=source)
+    preview = (
+        await c.post("playground/prepare", json=dict(source=source, message=message))
+    ).json()
+    assert not calls
+    result = (
+        await c.post(
+            "playground/confirm", json=dict(ticket=preview["ticket"], approve=True)
+        )
+    ).json()
+    assert result["normalized"] == normalized and result["meaning"] == meaning
+    assert calls == [preview["payload"]] and calls[0]["source"] == source
+    assert "reconstruct" in state["system"]
+
+
+@pytest.mark.parametrize("status,code", [(410, "MODEL_GONE"), (200, "MODEL_MISMATCH")])
+async def test_unavailable_endpoint(lab, status, code):
+    c, _, calls, state, _ = lab
+    state.update(status=status, returned="other/model")
     assert (
-        await c.post("playground/prepare", json={**request, "model": "other"})
+        await c.post("playground/prepare", json=dict(message="hi", comparison=True))
     ).status_code == 422
-    preview = (await c.post("playground/prepare", json=request)).json()
-    assert preview["model"] == ai.COMPARISON_MODEL and not calls
-    approval = dict(ticket=preview["ticket"], approve=True)
-    response = (await c.post("playground/confirm", json=approval)).json()
-    if mismatch:
-        assert response["code"] == "MODEL_MISMATCH"
-    else:
-        assert response["model"] == ai.COMPARISON_MODEL
-    assert calls == [preview["payload"]] and "comparison" not in calls[0]
-    assert runner.nim.s.nvidia_model == ai.LIGHTNING
+    result = (await c.post("playground/confirm", json=await prepare(c))).json()
+    assert result["code"] == code and len(calls) == 1

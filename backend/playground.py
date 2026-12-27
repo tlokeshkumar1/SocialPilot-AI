@@ -31,6 +31,7 @@ FAILURES = {
     "DAILY_LIMIT": "The local daily attempt limit was reached. No request was sent.",
     "API_TIMEOUT": "NVIDIA did not respond in time. The attempt may still count.",
     "NETWORK_ERROR": "Connection to NVIDIA failed. Check network and TLS settings.",
+    "MODEL_GONE": "NVIDIA reports this endpoint is gone. No draft was generated.",
     "PROVIDER_ERROR": "The provider returned an error.",
     "INVALID_RESPONSE": "Unexpected provider response format.",
     "INVALID_JSON": "The model response was not valid JSON.",
@@ -61,7 +62,7 @@ def failure(exc):
 
 class Prompt(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
-    comparison: bool = False
+    source: Literal["auto", "romanized_telugu", "hinglish"] = "auto"
     message: str = Field(min_length=1, max_length=700)
     language: Literal[
         "match", "english", "telugu", "hindi", "hinglish", "romanized_telugu"
@@ -133,7 +134,6 @@ class Lab:
             playground=dict(
                 live=self.live,
                 model=ai.LIGHTNING,
-                alternative=ai.COMPARISON_MODEL,
                 stopped=self.stopped,
                 attempts=attempts,
                 tokens=tokens,
@@ -150,10 +150,12 @@ class Lab:
         async def prepare(data: Prompt):
             if self.stopped or self.busy:
                 raise HTTPException(409)
-            if data.comparison and not self.nim:
+            if data.source != "auto" and not self.nim:
                 raise HTTPException(422)
-            payload = data.model_dump(exclude={"comparison"})
-            model = ai.COMPARISON_MODEL if data.comparison else ai.LIGHTNING
+            payload = data.model_dump(
+                exclude={"source"} if data.source == "auto" else set()
+            )
+            model = ai.LIGHTNING
             if not data.owner_facts:
                 payload.pop("owner_facts")
             raw = json.dumps(payload, ensure_ascii=False)
@@ -167,7 +169,11 @@ class Lab:
                 model=model,
                 ticket=ticket,
                 payload=payload,
-                target=conversation.SCRIPTS[data.language],
+                target=conversation.SCRIPTS[
+                    data.source
+                    if data.source != "auto" and data.language == "match"
+                    else data.language
+                ],
             )
 
         @app.post("/api/v1/playground/confirm", dependencies=[Depends(owner)])
@@ -209,7 +215,6 @@ class Lab:
                         ordinary=True,
                         single=True,
                         playground=True,
-                        comparison=model == ai.COMPARISON_MODEL,
                     )
                     if self.live:
                         await db.count(day, limit, tokens)
@@ -231,12 +236,31 @@ class Lab:
                     or "nvapi-" in out.reply.lower()
                 ):
                     raise ai.Unavailable("QUALITY_CHECK_FAILED")
+                reading = {}
+                mismatch = False
+                if isinstance(out, ai.InterpretedDraft):
+                    reading = dict(normalized=out.normalized, meaning=out.meaning)
+                    if any(
+                        not v.strip()
+                        or "nvapi-" in v.lower()
+                        or ai.classify(v) in ("spam", "suspicious")
+                        for v in reading.values()
+                    ):
+                        raise ai.Unavailable("QUALITY_CHECK_FAILED")
+                    if (
+                        payload["language"] == "match"
+                        and out.language != payload["source"]
+                    ):
+                        mismatch = True
                 reason = conversation.playground_review(payload, out) if nim else None
                 # This isolated lab exposes the actual draft for evaluation only.
                 # Delivery continues to apply the stricter policy in Selective.
                 return dict(
                     model=model,
-                    reason=reason,
+                    reason="Check reply language against selected input"
+                    if mismatch
+                    else reason,
+                    **reading,
                     reply=out.reply,
                     language=out.language,
                     intent=out.intent,

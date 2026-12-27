@@ -17,6 +17,12 @@ Current status supersedes historical entries below. Live results refer only to t
 | 11 | WhatsApp integration | BLOCKED | Eligibility and access outstanding |
 | 12 | Live deployment | BLOCKED | No hosting or public activation authorized |
 
+## Incoming language and interpretation · Stages 4–6 · OFFLINE_VERIFIED
+
+Supersedes the comparison option below. Two owner-reported HTTP 410 responses prevented Qwen evaluation. Removed the option and added a specific endpoint error. Explicit Romanized Telugu and Hinglish input modes request native-script reconstruction, English meaning and a separate reply in one Lightning call. Auto is unchanged. Telegram remains independent.
+
+229 backend tests passed. Ruff, frontend build, Vitest, offline Chromium and mocked interpretation UI passed. Live interpretation and fluency remain IN_PROGRESS.
+
 ## Playground model comparison · Stages 4–6 · OFFLINE_VERIFIED
 
 Owner screenshots show Lightning mistook a Romanized Telugu question for an English typo and echoed a Hinglish greeting in English. The playground now offers Qwen3-Next Instruct for separate, explicitly approved comparison requests. Lightning remains the default. Telegram is unchanged.

@@ -206,7 +206,13 @@ def decode_reply(schema, content):
         ) from None
 
 
-COMPARISON_MODEL = "qwen/qwen3-next-80b-a3b-instruct"
+class Reading(BaseModel):
+    normalized: str = Field(min_length=1, max_length=700)
+    meaning: str = Field(min_length=1, max_length=400)
+
+
+class InterpretedDraft(OrdinaryResult, Reading):
+    """Playground-only source reconstruction before the generated reply."""
 
 
 class Nim:
@@ -224,14 +230,9 @@ class Nim:
         single=False,
         ordinary=False,
         playground=False,
-        comparison=False,
     ):
         self.metrics = {}
         s = self.s
-        if comparison:
-            if not playground or s.nvidia_model != LIGHTNING:
-                raise Unavailable
-            s = s.model_copy(update={"nvidia_model": COMPARISON_MODEL})
         remaining = self.until - time.monotonic()
         if remaining > 0:
             raise Unavailable("COOLDOWN", wait=math.ceil(remaining))
@@ -244,9 +245,12 @@ class Nim:
         if playground and not (ordinary and single):
             raise Unavailable
         schema = OrdinaryResult if ordinary else Result
+        source = data.get("source", "auto") if playground else "auto"
+        if source != "auto":
+            schema = InterpretedDraft
         guidance = (
             (
-                conversation.playground_prompt(data["language"])
+                conversation.playground_prompt(data["language"], source)
                 if playground
                 else conversation.prompt(data)
             )
@@ -319,6 +323,7 @@ class Nim:
                             401: "AUTHENTICATION_FAILED",
                             403: "ACCESS_DENIED",
                             404: "ENDPOINT_NOT_FOUND",
+                            410: "MODEL_GONE",
                             422: "REQUEST_REJECTED",
                             429: "RATE_LIMITED",
                         }.get(status, "PROVIDER_ERROR"),

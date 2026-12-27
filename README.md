@@ -145,11 +145,11 @@ Choose a reply language or match the message. Try a synthetic check-in with opti
 
 Use End session then Ctrl+C. Requests in flight cannot be recalled. The runner keeps the key and pending text in process memory. Only aggregate live usage goes to the backend database. No send or polling endpoints are mounted. No conversation history is loaded from Telegram. Mock responses are templates and cannot demonstrate live model quality.
 
-### Comparing models in NVIDIA mode
+### Checking transliterated messages
 
-Lightning remains the default. For a comparison, leave optional facts blank, approve one sample, then switch **Model for this request** to `qwen/qwen3-next-80b-a3b-instruct` without editing other fields. Review and approve again. Both drafts and their usage appear together. Editing the input clears the comparison. The second request shares the same quota and cooldown. Availability and output format depend on the endpoint. There is no automatic fallback.
+For an ambiguous short message, choose **Incoming language** → **Romanized Telugu** or **Hinglish**. Keep **Reply language** on **match** to answer in Latin letters. One approved Lightning request asks for the incoming text in native script, its English meaning and a separate reply. Inspect the interpretation first. It is a model prediction and can be wrong. Auto retains the original direct generation path. No phrase lookup or extra model request is involved.
 
-Try short transliterated messages, compound questions and an English control. Compare whether the response answers each part, keeps the language and script, and avoids invented commitments. One pair costs two attempts. Use only synthetic messages. The model choice does not affect Telegram.
+The Qwen comparison was removed after HTTP 410 responses. There is no automatic fallback.
 
 ### Multilingual reply review
 

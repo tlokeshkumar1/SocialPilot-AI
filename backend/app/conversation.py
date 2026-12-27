@@ -80,10 +80,24 @@ def meal_reading(text):
     return meal
 
 
-def playground_prompt(language):
+def playground_prompt(language, source="auto"):
     """Keep interpretation with the model. Only the UI language choice is trusted."""
+    guide = ""
+    if source != "auto":
+        script = {
+            "romanized_telugu": "Telugu script (తెలుగు)",
+            "hinglish": "Hindi in Devanagari (हिन्दी)",
+        }[source]
+        guide = (
+            f"The incoming text is {SCRIPTS[source]}. First reconstruct its sounds and colloquial spelling in {script} in normalized. "
+            "In meaning, translate that incoming utterance concisely into English, preserving the speaker, addressee and subject. "
+            "Then answer that meaning. Keep explanation and translation out of reply. "
+        )
+        if language == "match":
+            language = source
     return (
-        "Draft the next message in a fictional private chat from the recipient's perspective. "
+        guide
+        + "Draft the next message in a fictional private chat from the recipient's perspective. "
         f"Write in {SCRIPTS[language]}. "
         "Infer meaning from the whole latest message, including typos, regional slang, code switching and omitted punctuation. "
         "Distinguish Latin-script Telugu (romanized_telugu) from Latin-script Hindi (hinglish). "

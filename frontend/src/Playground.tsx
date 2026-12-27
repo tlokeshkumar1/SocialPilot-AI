@@ -2,7 +2,6 @@ import { useState } from "react";
 export type Lab = {
   live: boolean;
   model: string;
-  alternative: string;
   stopped: boolean;
   attempts: number;
   tokens: number;
@@ -15,7 +14,8 @@ type Review = {
   payload: Record<string, string>;
 };
 type Result = {
-  hadFacts: boolean;
+  normalized?: string;
+  meaning?: string;
   model: string;
   reason?: string;
   reply: string;
@@ -38,8 +38,7 @@ export function Playground({
   request: (path: string, body: unknown) => Promise<any>;
   refresh: () => Promise<unknown>;
 }) {
-  const [comparison, choose] = useState(false);
-  const [baseline, remember] = useState<Result>();
+  const [source, choose] = useState("auto");
   const [message, setMessage] = useState(""),
     [facts, setFacts] = useState(""),
     [previous, context] = useState(""),
@@ -56,20 +55,13 @@ export function Playground({
     try {
       if (!preview) {
         const proposal = await request("playground/prepare", {
-          comparison,
+          source,
           message,
           previous,
           owner_facts: facts,
           instructions,
           language,
         });
-        if (
-          result &&
-          !result.hadFacts &&
-          result.model !== proposal.model &&
-          !facts
-        )
-          remember(result);
         show(undefined);
         review(proposal);
       } else {
@@ -96,8 +88,7 @@ export function Playground({
               " No automatic retry.",
           );
         } else if (r.reply) {
-          show({ ...r, hadFacts: !!facts });
-          if (facts) remember(undefined);
+          show(r);
         }
         review(undefined);
       }
@@ -139,9 +130,7 @@ export function Playground({
       <h1>Conversation playground</h1>
       <p>
         {lab.live
-          ? comparison
-            ? lab.alternative
-            : lab.model
+          ? lab.model
           : "No network inference. Style and context are previewed only."}{" "}
         · Telegram disconnected
       </p>
@@ -197,14 +186,18 @@ export function Playground({
           <h2>Incoming message</h2>
           {lab.live && (
             <label>
-              Model for this request
+              Incoming language
               <select
                 disabled={busy}
-                value={comparison ? "alternative" : "default"}
-                onChange={(e) => choose(e.target.value === "alternative")}
+                value={source}
+                onChange={(e) => {
+                  choose(e.target.value);
+                  show(undefined);
+                }}
               >
-                <option value="default">{lab.model}</option>
-                <option value="alternative">{lab.alternative}</option>
+                <option value="auto">Auto</option>
+                <option value="romanized_telugu">Romanized Telugu</option>
+                <option value="hinglish">Hinglish</option>
               </select>
             </label>
           )}
@@ -217,7 +210,6 @@ export function Playground({
             <textarea
               value={message}
               onChange={(e) => {
-                remember(undefined);
                 show(undefined);
                 setMessage(e.target.value);
               }}
@@ -230,7 +222,6 @@ export function Playground({
             <select
               value={language}
               onChange={(e) => {
-                remember(undefined);
                 show(undefined);
                 lang(e.target.value);
               }}
@@ -256,7 +247,6 @@ export function Playground({
               maxLength={360}
               placeholder="Friendly and concise"
               onChange={(e) => {
-                remember(undefined);
                 show(undefined);
                 style(e.target.value);
               }}
@@ -269,7 +259,6 @@ export function Playground({
                 maxLength={180}
                 value={facts}
                 onChange={(e) => {
-                  remember(undefined);
                   show(undefined);
                   setFacts(e.target.value);
                 }}
@@ -283,7 +272,6 @@ export function Playground({
               maxLength={360}
               value={previous}
               onChange={(e) => {
-                remember(undefined);
                 show(undefined);
                 context(e.target.value);
               }}
@@ -306,7 +294,6 @@ export function Playground({
                 style("");
                 context("");
                 show(undefined);
-                remember(undefined);
                 notice("");
               }}
             >
@@ -318,14 +305,11 @@ export function Playground({
       {error && <article role="alert">{error}</article>}
       {result && (
         <article aria-live="polite">
-          {lab.live && baseline && baseline.model !== result.model && (
+          {result.normalized && (
             <section>
-              <h3>Previous sample · {baseline.model}</h3>
-              <p>{baseline.reply}</p>
-              <small>
-                {baseline.metrics.latency_ms} ms · {baseline.metrics.total}{" "}
-                tokens
-              </small>
+              <h3>Model interpretation</h3>
+              <p>{result.normalized}</p>
+              <p>{result.meaning}</p>
             </section>
           )}
           <h2>{lab.live ? result.model + " draft" : "Offline template"}</h2>
@@ -356,7 +340,6 @@ export function Playground({
             className="soft"
             disabled={!!result.reason}
             onClick={() => {
-              remember(undefined);
               context(
                 (
                   "Incoming: " +
