@@ -108,6 +108,14 @@ class Rule(BaseModel):
     excluded: bool = False
     simple_greetings: bool = False
     casual_replies: bool = False
+    assistant_name: str = Field(
+        "J.A.R.V.I.S", min_length=1, max_length=36, pattern=r"^[\p{L}][\p{L} .'-]*$"
+    )
+    owner_name: str = Field("", max_length=50, pattern=r"^[\p{L} .'-]*$")
+    public_facts: str = Field("", max_length=360)
+    github: str = Field(
+        "", max_length=39, pattern=r"^(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)?$"
+    )
     instructions: str = Field("", max_length=180)
     language: Literal[
         "match", "english", "telugu", "hindi", "hinglish", "romanized_telugu"
@@ -315,6 +323,19 @@ class Selective(Receiver):
             or (len(self.s["rules"]) >= 100 and k not in self.s["rules"])
         ):
             raise HTTPException(403)
+        for field in (
+            change.rule.assistant_name,
+            change.rule.owner_name,
+            change.rule.github,
+            change.rule.public_facts,
+        ):
+            if field and (
+                not self.safe(field)
+                or re.search(
+                    r"nvapi-|PRIVATE KEY|[0-9]{6,}:[a-zA-Z0-9_-]{20,}", field, re.I
+                )
+            ):
+                raise HTTPException(422)
         self.cards.pop(k, None)
         self.s["history"].pop(k, None)
         self.s["rules"][k] = change.rule.model_dump()
@@ -581,8 +602,22 @@ class Selective(Receiver):
                     message=text,
                     instructions=r.instructions,
                     language=r.language,
-                    history=self.s["history"].get(k, []) if r.memory else [],
+                    history=list(self.s["history"].get(k, [])[-r.memory :])
+                    if r.memory
+                    else [],
+                    profile=dict(
+                        assistant=r.assistant_name,
+                        owner=r.owner_name.strip(),
+                        facts=r.public_facts,
+                        github=r.github,
+                    ),
                 )
+                while (
+                    payload["history"]
+                    and len(json.dumps(payload, ensure_ascii=False))
+                    > ai.cfg.input_limit
+                ):
+                    payload["history"].pop(0)
                 if len(json.dumps(payload, ensure_ascii=False)) > ai.cfg.input_limit:
                     raise ai.Unavailable
                 out, tokens = await self.nim.infer(
@@ -608,7 +643,9 @@ class Selective(Receiver):
                 card["state"] = "blocked"
                 return
             if self.nim:
-                reason = conversation.issue(payload, out)
+                reason = conversation.profile_issue(
+                    payload, out.reply
+                ) or conversation.issue(payload, out)
                 if reason:
                     card.update(state="review required", reason=reason, reply="")
                     return
@@ -634,7 +671,39 @@ class Selective(Receiver):
                         payload, shortened
                     ):
                         out = shortened
-            card.update(reply=LABEL + out.reply.strip(), state=r.mode)
+            github_request = bool(r.github and re.search(r"\bgit\s*hub\b", text, re.I))
+            reply = out.reply.strip()
+            if "[GITHUB]" in reply:
+                if not github_request or reply.count("[GITHUB]") != 1:
+                    card.update(
+                        state="review required",
+                        reason="Unapproved profile link",
+                        reply="",
+                    )
+                    return
+                reply = (
+                    reply.replace("[GITHUB]", "").strip()
+                    + "\nhttps://github.com/"
+                    + r.github
+                ).strip()
+            screening_text = (text, out.reply)
+            if github_request and "[GITHUB]" in out.reply:
+                # Exempt only the approved handle and the term GitHub account.
+                screening_text = tuple(
+                    re.sub(
+                        r"\bgit\s*hub\s+account\b",
+                        "GitHub",
+                        re.sub(
+                            r"(?<![\w-])" + re.escape(r.github) + r"(?![\w-])",
+                            "",
+                            value,
+                            flags=re.I,
+                        ),
+                        flags=re.I,
+                    )
+                    for value in screening_text
+                )
+            card.update(reply=LABEL + reply, state=r.mode)
             if r.mode == "Auto reply":
                 hold = ""
                 if self.nim:
@@ -668,7 +737,7 @@ class Selective(Receiver):
                                 t,
                                 re.I,
                             )
-                            for t in (text, out.reply)
+                            for t in screening_text
                         ):
                             hold = "Sensitive or non-casual content needs review"
                     elif topic == "greeting":

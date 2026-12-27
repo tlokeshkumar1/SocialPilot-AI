@@ -84,3 +84,11 @@ With simple greetings enabled in Auto reply, a fresh plain greeting can receive 
 In continuous mode, while stopped, choose Auto reply and enable **Allow low-risk casual replies** for the pinned tester. Save before starting. This separate permission defaults off. The greeting checkbox still controls plain greetings. Old held drafts stay withheld.
 
 A casual draft needs low model risk, confidence of at least 0.8 and no model approval request. Recognized location, family, meal, invitation and activity topics remain held. The filters also hold detected commitments and some sensitive terms. These are heuristics. A model can misread a message or invent a personal detail. Use manual approval when that would matter. Stop polling and restart the process before enabling a different mode.
+
+### Assistant identity and public facts
+
+With the live runner stopped, edit **Assistant identity for this contact**. Save the rule before starting. J.A.R.V.I.S is the editable default name. The owner display name, public facts and GitHub handle start empty. Enter only facts approved for this contact, including short descriptions of your projects. Leave GitHub blank to withhold the profile link. Use a username without a URL. Saving changes clears old exchanges.
+
+The encrypted contact rule is local. Eligible model requests include the selected profile, so NVIDIA and the recipient may see those details. Do not paste credentials, private records or confidential project information. There is no GitHub lookup or automatic import from other chats. When the sender mentions GitHub and the model requests the profile link, the server constructs the URL from the saved handle. Arbitrary model-generated URLs remain blocked.
+
+Remembered turns controls how many recent accepted exchanges are available (zero to three). Each side is limited to 90 characters. Older exchanges are dropped first to fit the request. Skipped and withheld messages are not delivered exchanges. The assistant can still misunderstand context. Test new facts in Draft only before enabling automatic replies. Identity and duplicate checks are heuristic.

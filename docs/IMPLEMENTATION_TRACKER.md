@@ -7,15 +7,21 @@ Current status supersedes historical entries below. Live results refer only to t
 | 01 | Environment and architecture | OFFLINE_VERIFIED | Local development and build |
 | 02 | Backend foundation | OFFLINE_VERIFIED | API and persistence regression |
 | 03 | Contact permission engine | OFFLINE_VERIFIED | Per-contact rules, exclusion and takeover |
-| 04 | NVIDIA NIM integration | LIVE_VERIFIED | Synthetic and manual Lightning draft. One automatic greeting in the pinned pilot |
-| 05 | Message processing | LIVE_VERIFIED | Manual workflow and one automatic greeting |
+| 04 | NVIDIA NIM integration | LIVE_VERIFIED | Synthetic and manual Lightning draft. Repeated casual replies in the pinned pilot |
+| 05 | Message processing | LIVE_VERIFIED | Manual and repeated pinned automatic replies |
 | 06 | Web dashboard | LIVE_VERIFIED | Manual flow, pinned greeting and session limit displayed |
 | 07 | Android app | IN_PROGRESS | TypeScript and bundle passed. Signing and device pending |
-| 08 | Telegram integration | LIVE_VERIFIED | One manual reply and one automatic greeting. Live stop and revocation pending separate approval |
+| 08 | Telegram integration | LIVE_VERIFIED | Manual, greeting and repeated casual replies to one pinned tester. Live stop and revocation pending separate approval |
 | 09 | Instagram integration | IN_PROGRESS | Mock OAuth only |
 | 10 | Docker and ARM64 | IN_PROGRESS | Prior configuration checks. ARM64 runtime outstanding |
 | 11 | WhatsApp integration | BLOCKED | Eligibility and access outstanding |
 | 12 | Live deployment | BLOCKED | No hosting or public activation authorized |
+
+## Assistant identity and public facts · Stages 4–6 and 8 · OFFLINE_VERIFIED
+
+Owner screenshots confirm several live casual replies to the pinned tester. They also show provider self-identification, inaccurate recall and repeated text. Editable per-contact assistant identity, approved facts and optional GitHub handle now accompany bounded delivered exchanges. No external repository lookup. Live profile accuracy remains unverified.
+
+Backend regression had 260 passes and one duplicate fixture failure. After varying the second mock reply, all 24 continuous tests passed, including separate duplicate protection. Ruff, frontend build, Vitest and mocked Chromium profile checks passed.
 
 ## Saved casual permission · Stage 6 · OFFLINE_VERIFIED
 

@@ -4,6 +4,10 @@ const defaults = {
   excluded: false,
   simple_greetings: false,
   casual_replies: false,
+  assistant_name: "J.A.R.V.I.S",
+  owner_name: "",
+  public_facts: "",
+  github: "",
   instructions: "",
   language: "match",
   memory: 0,
@@ -162,8 +166,8 @@ export function Selective({
                 !p.live ||
                 confirm(
                   p.continuous
-                    ? "Start ongoing polling for the pinned tester? Text and enabled history may go to NVIDIA. Auto reply can send multiple real messages until stopped."
-                    : "Start five minutes of real polling for the pinned tester? The saved mode may share text and memory with NVIDIA and automatically send one real reply.",
+                    ? "Start ongoing polling for the pinned tester? Profile, text and enabled history may go to NVIDIA. Auto reply can send multiple real messages until stopped."
+                    : "Start five minutes of real polling for the pinned tester? The saved mode may share profile, text and memory with NVIDIA and automatically send one real reply.",
                 )
               )
                 void run("selective/start", { revision: p.revision });
@@ -335,6 +339,50 @@ export function Selective({
                 ))}
               </select>
             </label>
+            {p.live && (
+              <fieldset disabled={locked}>
+                <legend>Assistant identity for this contact</legend>
+                <p>
+                  These fields go to NVIDIA and may be shared with this tester.
+                  Leave private information out.
+                </p>
+                <label>
+                  Assistant name
+                  <input
+                    name="assistant_name"
+                    required
+                    maxLength={36}
+                    defaultValue={r.assistant_name ?? defaults.assistant_name}
+                  />
+                </label>
+                <label>
+                  Owner display name
+                  <input
+                    name="owner_name"
+                    maxLength={50}
+                    placeholder="Lokesh"
+                    defaultValue={r.owner_name ?? ""}
+                  />
+                </label>
+                <label>
+                  Approved public facts and projects
+                  <textarea
+                    name="public_facts"
+                    maxLength={360}
+                    defaultValue={r.public_facts ?? ""}
+                  />
+                </label>
+                <label>
+                  Shareable GitHub username
+                  <input
+                    name="github"
+                    maxLength={39}
+                    placeholder="Username only"
+                    defaultValue={r.github ?? ""}
+                  />
+                </label>
+              </fieldset>
+            )}
             <label>
               AI instructions
               <textarea

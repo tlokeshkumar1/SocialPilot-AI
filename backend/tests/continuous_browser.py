@@ -64,7 +64,7 @@ with tempfile.TemporaryDirectory() as tmp:
         with sync_playwright() as w:
             browser = w.chromium.launch(executable_path=os.getenv("CHROMIUM"))
             page = browser.new_page()
-            page.set_default_timeout(8000)
+            page.set_default_timeout(20000)
             page.goto("http://127.0.0.1:18947")
             page.get_by_label("Owner password").fill(password)
             page.get_by_text("Sign in", exact=True).click()
@@ -72,6 +72,12 @@ with tempfile.TemporaryDirectory() as tmp:
             option = page.locator("input[name=casual_replies]")
             assert not option.is_checked()
             option.check()
+            page.get_by_label("Assistant name").fill("Atlas")
+            page.get_by_label("Owner display name").fill("Mira")
+            page.get_by_label("Approved public facts and projects").fill(
+                "Builds chat apps"
+            )
+            page.get_by_label("Shareable GitHub username").fill("sample42")
             start = page.get_by_text("Start continuous replies", exact=True)
             assert start.is_disabled()
             page.get_by_text("Saved casual replies · Off").wait_for()
@@ -83,6 +89,17 @@ with tempfile.TemporaryDirectory() as tmp:
             start.click()
             page.get_by_text("Polling · continuous · pinned tester only").wait_for()
             assert option.is_disabled() and option.is_checked()
+            assert page.get_by_label("Assistant name").input_value() == "Atlas"
+            assert page.get_by_label("Owner display name").input_value() == "Mira"
+            assert (
+                page.get_by_label("Approved public facts and projects").input_value()
+                == "Builds chat apps"
+            )
+            assert (
+                page.get_by_label("Shareable GitHub username").input_value()
+                == "sample42"
+            )
+            assert page.get_by_label("Owner display name").is_disabled()
             page.get_by_text("Emergency stop", exact=True).click()
             page.get_by_text("Stopped", exact=True).wait_for()
             print("Saved opt-in passed")

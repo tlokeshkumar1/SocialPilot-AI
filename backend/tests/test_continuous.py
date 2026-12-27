@@ -50,6 +50,10 @@ async def test_multiple_messages(continuous):
     assert f.rx.cards["22"]["state"] == "cooldown active"
     assert len(f.inputs) == 1
     f.rx.s["sent"]["22"][0] -= 11
+    # Exercise two distinct replies. Repeated drafts have their own hold test.
+    f.draft_override = {
+        "reply": "Could you share the company and the job description for this role?"
+    }
     await f.batch(f.msg(3, mid=7, text="another job"))
     assert len(f.sent) == len(f.inputs) == 2
     assert f.inputs[1]["history"] == [["job", f.sent[0]["text"][:90]]]
@@ -160,3 +164,49 @@ async def test_casual_opt_in(
         assert f.sent[0]["text"] == LABEL + reply and f.sent[0]["chat_id"] == 22
     else:
         assert f.rx.cards["22"]["state"] == "review required"
+
+
+@pytest.mark.parametrize(
+    "message,reply,accepted",
+    [
+        ("Who are you?", "I'm Atlas, Mira's AI assistant.", True),
+        ("Who are you?", "I'm Nemotron, a language model.", False),
+        ("Can you share her GitHub account?", "Here is her profile [GITHUB]", True),
+        ("Please send a link", "[GITHUB]", False),
+        ("Her GitHub?", "https://github.com/other", False),
+        ("What was my question?", "I don't have memory of past conversations.", False),
+        ("AI projects", "Which project would you like to hear about?", False),
+    ],
+)
+async def test_public_profile(continuous, message, reply, accepted):
+    f = continuous
+    f.set(
+        memory=2,
+        casual_replies=True,
+        assistant_name="Atlas",
+        owner_name="Mira",
+        public_facts="Works on chat apps",
+        github="sample42",
+    )
+    f.rx.s["history"]["22"] = [
+        ["Tell me more", LABEL + "Which project would you like to hear about?"]
+    ]
+    f.draft_override = dict(
+        intent="casual",
+        reply=reply,
+        language="english",
+        confidence=0.98,
+        requires_approval=False,
+        risk_level="low",
+        suggested_action="draft",
+    )
+    await f.batch(f.msg(text=message))
+    assert f.inputs[0]["profile"] == dict(
+        assistant="Atlas", owner="Mira", facts="Works on chat apps", github="sample42"
+    )
+    assert f.inputs[0]["history"][0][0] == "Tell me more"
+    assert len(f.sent) == int(accepted), f.rx.cards
+    if accepted:
+        assert f.sent[0]["text"] == LABEL + reply.replace(
+            " [GITHUB]", "\nhttps://github.com/sample42"
+        )
