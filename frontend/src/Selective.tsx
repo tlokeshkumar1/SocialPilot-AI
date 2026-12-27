@@ -17,6 +17,7 @@ export type Profile = {
   safety?: boolean;
   checks?: number;
   stopped: boolean;
+  continuous?: boolean;
   attempted: boolean;
   tester: string;
   revision: number;
@@ -97,7 +98,13 @@ export function Selective({
   return (
     <main className="selective">
       <header>
-        <b>{p.live ? "Live Telegram · one attempt" : "Offline simulation"}</b>
+        <b>
+          {p.continuous
+            ? "Live Telegram · continuous"
+            : p.live
+              ? "Live Telegram · one attempt"
+              : "Offline simulation"}
+        </b>
         <button
           className="stop"
           onClick={() => run("automation/emergency-stop")}
@@ -124,9 +131,11 @@ export function Selective({
         <p>
           {p.live && (
             <strong>
-              {p.attempted
-                ? "One NVIDIA attempt used. Further messages cannot generate replies in this session. "
-                : "One NVIDIA attempt per pilot, including held drafts. "}
+              {p.continuous
+                ? "Pinned tester only. Repeated replies until stopped. Cooldown, hourly and review rules apply. "
+                : p.attempted
+                  ? "One NVIDIA attempt used. Further messages cannot generate replies in this session. "
+                  : "One NVIDIA attempt per pilot, including held drafts. "}
             </strong>
           )}
           Unknown contacts are blocked. Owner replies pause the contact. All
@@ -139,13 +148,19 @@ export function Selective({
               if (
                 !p.live ||
                 confirm(
-                  "Start five minutes of real polling for the pinned tester? The saved mode may share text and memory with NVIDIA and automatically send one real reply.",
+                  p.continuous
+                    ? "Start ongoing polling for the pinned tester? Text and enabled history may go to NVIDIA. Auto reply can send multiple real messages until stopped."
+                    : "Start five minutes of real polling for the pinned tester? The saved mode may share text and memory with NVIDIA and automatically send one real reply.",
                 )
               )
                 void run("selective/start", { revision: p.revision });
             }}
           >
-            {p.live ? "Start live pilot" : "Start simulation"}
+            {p.continuous
+              ? "Start continuous replies"
+              : p.live
+                ? "Start live pilot"
+                : "Start simulation"}
           </button>
         )}
         {p.uncertain.map((k) => (
@@ -206,7 +221,7 @@ export function Selective({
                 !form.has("excluded") &&
                 !["Paused", "Disabled"].includes(String(form.get("mode")))
               ) {
-                show("Stop the pilot before editing this rule.");
+                show("Stop polling before editing this rule.");
                 return;
               }
               const rule = Object.fromEntries(
@@ -370,10 +385,14 @@ export function Selective({
               </small>
               {c.wait !== undefined && (
                 <p>
-                  Local preview only. No reply queued.{" "}
+                  {p.live
+                    ? "Message skipped. No reply queued. "
+                    : "Local preview only. No reply queued. "}
                   {c.wait > 0
                     ? "Try again in " + c.wait + " seconds."
-                    : "You can simulate again."}
+                    : p.live
+                      ? "Ready for a new message."
+                      : "You can simulate again."}
                 </p>
               )}
               {c.state === "review required" && (

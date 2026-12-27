@@ -64,3 +64,11 @@ Stop all receivers first. Update the checkout and rebuild the frontend. From bac
 2. In a separately approved run wait for a successful check. Remove reply permission for the same bot in Telegram. The monitor must stop. Record explicit confirmation only if Telegram reports disabled access or a false reply right on the same owner and connection. Missing rights, API errors or mismatched identities halt the check but leave revocation unverified. Keep access disabled and close the process.
 
 These checks exercise the dashboard stop and permission path without an in-flight send. They do not demonstrate cancellation of an already submitted request. Keep the one-contact and one-attempt limits until evidence is reviewed.
+
+## Continuous mode for one pinned tester
+
+This is a separate opt-in live runner. Keep the same consenting tester. First verify stop and revocation using the read-only checks above, then restore the same connection and limited reply rights. If Telegram replaced the connection ID, stop and reverify the profile. Do not bypass the identity check. The CLI asks you to confirm readiness locally. It cannot verify past tests.
+
+After rebuilding the frontend, from backend run `.\.venv\Scripts\python.exe selective.py --continuous`. The existing pilot profile is required. Unlock it locally and use a new dashboard password. Open http://127.0.0.1:18946 and review the saved rule before selecting Start continuous replies. Polling acknowledges updates. Eligible text, instructions and enabled memory are shared with NVIDIA. Each accepted auto reply is labeled. Stop other receivers before use.
+
+There is no five-minute or one-attempt cap in this mode. The default rule allows three replies per hour with a 60-second cooldown. Rate-limited messages are skipped. Start with memory zero. Use two synthetic recruitment questions separated by more than the cooldown. A review hold is valid. Casual conversation still requires review except eligible opt-in greetings. Personal takeover pauses the rule. Permission errors and uncertain delivery stop the session. Never retry an uncertain send. Emergency stop then Ctrl+C ends the runner. Restart explicitly to resume. No automatic background startup or network retry.

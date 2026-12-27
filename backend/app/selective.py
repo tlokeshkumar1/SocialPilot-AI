@@ -199,7 +199,9 @@ class Example(BaseModel):
 
 
 class Selective(Receiver):
-    def __init__(self, store, transport=None, nim_transport=None, *, live=False):
+    def __init__(
+        self, store, transport=None, nim_transport=None, *, live=False, continuous=False
+    ):
         self.store = store
         s = self.s = store.data
         if (
@@ -211,6 +213,10 @@ class Selective(Receiver):
             or ai.cfg.nvidia_max_output_tokens != 256
         ):
             raise Halt("Unsafe profile or model configuration")
+        if continuous and (not live or not s["connection"]):
+            raise Halt("Continuous mode requires an existing pinned live connection")
+        self.continuous = continuous
+        self.pilot = live and not continuous
         self.live = live
         self.queue = asyncio.Queue(maxsize=50)
         if not live:
@@ -341,15 +347,16 @@ class Selective(Receiver):
             return False
         recent = [t for t in self.s["sent"].get(k, []) if now - t < 3600]
         if len(recent) >= r.hourly or (recent and now - recent[-1] < r.cooldown):
-            if not self.live and card["state"] == "queued":
+            if (not self.live or self.continuous) and card["state"] == "queued":
                 card["retry_at"] = max(
                     recent[-1] + r.cooldown,
                     recent[-r.hourly] + 3600 if len(recent) >= r.hourly else 0,
                 )
-                preview = simulate_reply(card["text"], r.language)
-                card.update(intent=preview.intent, language=preview.language)
-                if preview.intent != "unknown" and self.safe(preview.reply):
-                    card["reply"] = LABEL + preview.reply
+                if not self.live:
+                    preview = simulate_reply(card["text"], r.language)
+                    card.update(intent=preview.intent, language=preview.language)
+                    if preview.intent != "unknown" and self.safe(preview.reply):
+                        card["reply"] = LABEL + preview.reply
                 card["state"] = (
                     "hourly limit reached"
                     if len(recent) >= r.hourly
@@ -489,15 +496,17 @@ class Selective(Receiver):
                 if self.connection:
                     await self.check(client, self.connection)
                 self.status = (
-                    "Polling · one-contact live pilot"
+                    "Polling · continuous · pinned tester only"
+                    if self.continuous
+                    else "Polling · one-contact live pilot"
                     if self.live
                     else "Polling · simulation only"
                 )
-                self.deadline = time.time() + 300 if self.live else float("inf")
-                async with asyncio.timeout(300 if self.live else None):
+                self.deadline = time.time() + 300 if self.pilot else float("inf")
+                async with asyncio.timeout(300 if self.pilot else None):
                     polls = 0
                     while not self.stopped:
-                        if self.live and polls >= 40:
+                        if self.pilot and polls >= 40:
                             self.stop("Pilot poll limit reached")
                             return
                         polls += 1
@@ -539,7 +548,7 @@ class Selective(Receiver):
             limit = ai.cfg.nvidia_daily_request_limit
 
             async def reserve():
-                if not self.eligible(k, card) or (self.live and self.attempted):
+                if not self.eligible(k, card) or (self.pilot and self.attempted):
                     return False
                 if self.live:
                     self.attempted = True
@@ -556,7 +565,7 @@ class Selective(Receiver):
                 self.store.save()
                 return True
 
-            if self.live and self.attempted:
+            if self.pilot and self.attempted:
                 card["state"] = "Pilot inference limit reached"
                 return
             card["state"] = "generating"
@@ -672,7 +681,7 @@ class Selective(Receiver):
             return
         card["state"] = "checking"
         await self.check(self.client, self.connection)
-        if not self.eligible(k, card) or (self.live and self.dispatched):
+        if not self.eligible(k, card) or (self.pilot and self.dispatched):
             return
         self.dispatched = True
         s = self.s
@@ -700,8 +709,12 @@ class Selective(Receiver):
                 or result["text"] != card["reply"]
                 or result["message_id"] <= 0
             ):
+                if self.continuous:
+                    self.stop("Uncertain delivery · verify Telegram before restart")
                 return
         except Exception:
+            if self.continuous:
+                self.stop("Uncertain delivery · verify Telegram before restart")
             return
         del s["uncertain"][k]
         if self.cards.get(k) is card and not self.stopped:
@@ -719,6 +732,7 @@ class Selective(Receiver):
             selective=dict(
                 live=self.live,
                 attempted=self.attempted,
+                continuous=self.continuous,
                 stopped=self.stopped,
                 revision=self.s["revision"],
                 rules=self.s["rules"],

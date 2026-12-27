@@ -17,6 +17,10 @@ Current status supersedes historical entries below. Live results refer only to t
 | 11 | WhatsApp integration | BLOCKED | Eligibility and access outstanding |
 | 12 | Live deployment | BLOCKED | No hosting or public activation authorized |
 
+## Continuous pinned tester · Stages 5, 6 and 8 · OFFLINE_VERIFIED
+
+[Continuous mode](SELECTIVE.md#continuous-mode-for-one-pinned-tester) is a separate opt-in runner for the existing pinned tester. Repeated replies, cooldown, hourly limit, memory, revocation, polling beyond 40 cycles and uncertain delivery were tested with mock transports. 247 backend tests passed along with Ruff, frontend build, Vitest and selective browser simulation. Live continuous delivery and live safety checks remain unverified. Confirm stop and revocation before activation.
+
 ## Read-only safety checks · Stage 8 · OFFLINE_VERIFIED
 
 [Read-only monitor](SELECTIVE.md#read-only-emergency-stop-and-revocation-checks) uses the existing pinned profile. Dashboard stop, loss of reply rights and wrong owner passed with mock transports. The existing 241 backend tests and three new checks passed separately. Frontend build, Vitest, Ruff and Chromium stop flow passed. Live stop and revocation remain unverified. No expansion to additional contacts.

@@ -27,6 +27,11 @@ def main():
         action="store_true",
         help="Real Telegram and NVIDIA, one inference and one reply maximum",
     )
+    modes.add_argument(
+        "--continuous",
+        action="store_true",
+        help="Repeated live replies for the existing pinned tester until stopped",
+    )
     args = parser.parse_args()
     if not sys.stdin.isatty() or not sys.stderr.isatty():
         raise Halt("Use a private terminal")
@@ -35,7 +40,22 @@ def main():
     logging.disable(logging.CRITICAL)
     root = Path.home() / ".socialpilot"
     root.mkdir(mode=0o700, exist_ok=True)
-    path = root / ("pilot.db" if args.pilot or args.safety_check else "simulation.db")
+    path = root / (
+        "pilot.db"
+        if args.pilot or args.safety_check or args.continuous
+        else "simulation.db"
+    )
+    if args.continuous:
+        if not path.exists():
+            raise Halt("Existing pilot profile required")
+        print(
+            "Only proceed after verifying emergency stop and permission revocation and restoring the same consenting tester. Repeated polling acknowledges updates. Messages and any enabled history go to NVIDIA. Auto reply can send multiple real replies until stopped."
+        )
+        if (
+            input("Type APPROVE CONTINUOUS PINNED TEST: ")
+            != "APPROVE CONTINUOUS PINNED TEST"
+        ):
+            return
     if args.safety_check:
         if not path.exists():
             raise Halt("Existing pilot profile required")
@@ -85,7 +105,9 @@ def main():
         receiver = (
             SafetyCheck(store)
             if args.safety_check
-            else Selective(store, live=args.pilot)
+            else Selective(
+                store, live=args.pilot or args.continuous, continuous=args.continuous
+            )
         )
         password = hidden("Temporary dashboard password (12+ characters): ")
         if len(password) < 12 or password == secret:
