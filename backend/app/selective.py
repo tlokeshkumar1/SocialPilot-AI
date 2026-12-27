@@ -107,6 +107,7 @@ class Rule(BaseModel):
     ] = "Disabled"
     excluded: bool = False
     simple_greetings: bool = False
+    casual_replies: bool = False
     instructions: str = Field("", max_length=180)
     language: Literal[
         "match", "english", "telugu", "hindi", "hinglish", "romanized_telugu"
@@ -640,19 +641,6 @@ class Selective(Receiver):
                     topic = conversation.topic(text)
                     if out.requires_approval:
                         hold = "The model requested human approval"
-                    elif topic == "greeting" or out.intent == "casual":
-                        if not r.simple_greetings:
-                            hold = "Casual replies are held. Simple greetings are off"
-                        elif not (
-                            out.intent == "casual"
-                            and all(
-                                re.fullmatch(
-                                    conversation.GREETING, conversation.clean(t)
-                                )
-                                for t in (text, out.reply)
-                            )
-                        ):
-                            hold = "Only a simple greeting in both directions can be sent automatically"
                     elif topic in (
                         "family",
                         "location",
@@ -661,6 +649,30 @@ class Selective(Receiver):
                         "activity",
                     ):
                         hold = "Personal messages require review"
+                    elif re.fullmatch(conversation.GREETING, conversation.clean(text)):
+                        if not r.simple_greetings:
+                            hold = "Simple greetings are off"
+                        elif out.intent != "casual" or not re.fullmatch(
+                            conversation.GREETING, conversation.clean(out.reply)
+                        ):
+                            hold = "Only a simple greeting in both directions can be sent automatically"
+                    elif out.intent == "casual":
+                        if not self.continuous or not r.casual_replies:
+                            hold = "Casual conversation is off. Simple greetings cover greetings alone"
+                        elif out.confidence < 0.8:
+                            hold = "Low confidence for casual conversation"
+                        elif topic not in ("general", "greeting") or any(
+                            ai.classify(t) != "unknown"
+                            or re.search(
+                                r"[@\d]|\b(?:address|salary|payment|medical|health|emergency|location|account|transfer|loan|money|password|meet|promise)\b",
+                                t,
+                                re.I,
+                            )
+                            for t in (text, out.reply)
+                        ):
+                            hold = "Sensitive or non-casual content needs review"
+                    elif topic == "greeting":
+                        hold = "Unexpected greeting classification"
                 if (
                     hold
                     or out.intent

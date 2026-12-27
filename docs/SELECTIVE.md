@@ -71,9 +71,16 @@ This is a separate opt-in live runner. Keep the same consenting tester. First ve
 
 After rebuilding the frontend, from backend run `.\.venv\Scripts\python.exe selective.py --continuous`. The existing pilot profile is required. Unlock it locally and use a new dashboard password. Open http://127.0.0.1:18946 and review the saved rule before selecting Start continuous replies. Polling acknowledges updates. Eligible text, instructions and enabled memory are shared with NVIDIA. Each accepted auto reply is labeled. Stop other receivers before use.
 
-There is no five-minute or one-attempt cap in this mode. The default rule allows three replies per hour with a 60-second cooldown. Rate-limited messages are skipped. Start with memory zero. Use two synthetic recruitment questions separated by more than the cooldown. A review hold is valid. Casual conversation still requires review except eligible opt-in greetings. Personal takeover pauses the rule. Permission errors and uncertain delivery stop the session. Never retry an uncertain send. Emergency stop then Ctrl+C ends the runner. Restart explicitly to resume. No automatic background startup or network retry.
+There is no five-minute or one-attempt cap in this mode. The default rule allows three replies per hour with a 60-second cooldown. Rate-limited messages are skipped. Start with memory zero. Use two synthetic recruitment questions separated by more than the cooldown. A review hold is valid. Casual conversation requires review unless the separate casual reply option is enabled. Personal takeover pauses the rule. Permission errors and uncertain delivery stop the session. Never retry an uncertain send. Emergency stop then Ctrl+C ends the runner. Restart explicitly to resume. No automatic background startup or network retry.
 
 
 ### Continuous greeting delivery
 
 With simple greetings enabled in Auto reply, a fresh plain greeting can receive just the greeting portion of a validated casual draft. If a complete greeting ends in a period or exclamation mark and a single follow-up question follows, the runner drops that question and validates the greeting again. The dashboard, Telegram request and optional memory use the same AI-labeled text. Drafts requesting approval, personal questions and ambiguous responses remain held. No earlier held messages are replayed.
+
+
+### Low-risk casual replies
+
+In continuous mode, while stopped, choose Auto reply and enable **Allow low-risk casual replies** for the pinned tester. Save before starting. This separate permission defaults off. The greeting checkbox still controls plain greetings. Old held drafts stay withheld.
+
+A casual draft needs low model risk, confidence of at least 0.8 and no model approval request. Recognized location, family, meal, invitation and activity topics remain held. The filters also hold detected commitments and some sensitive terms. These are heuristics. A model can misread a message or invent a personal detail. Use manual approval when that would matter. Stop polling and restart the process before enabling a different mode.

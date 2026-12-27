@@ -17,6 +17,10 @@ Current status supersedes historical entries below. Live results refer only to t
 | 11 | WhatsApp integration | BLOCKED | Eligibility and access outstanding |
 | 12 | Live deployment | BLOCKED | No hosting or public activation authorized |
 
+## Continuous casual replies · OFFLINE_VERIFIED
+
+Owner screenshots confirm a delivered greeting during continuous operation and a follow-up held under the greeting-only policy. Separate casual permission defaults off and applies only to the pinned continuous runner. 80 continuous and selective tests passed, including a mocked follow-up send. Browser opt-in, simulation, build, Vitest and lint passed. Live casual delivery remains unverified.
+
 ## Continuous greeting delivery · OFFLINE_VERIFIED
 
 Owner reported a live greeting held because the generated reply added a follow-up question. The continuous runner now revalidates just the model greeting for eligible opt-in exchanges. 113 targeted continuous, selective and conversation tests passed including mocked Telegram dispatch. Live delivery of this change remains unverified.

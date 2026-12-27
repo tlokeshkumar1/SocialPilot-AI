@@ -3,6 +3,7 @@ const defaults = {
   mode: "Disabled",
   excluded: false,
   simple_greetings: false,
+  casual_replies: false,
   instructions: "",
   language: "match",
   memory: 0,
@@ -280,6 +281,21 @@ export function Selective({
               />{" "}
               Allow simple greetings in Auto reply
             </label>
+            {p.continuous && (
+              <label>
+                <input
+                  type="checkbox"
+                  name="casual_replies"
+                  defaultChecked={r.casual_replies}
+                />{" "}
+                Allow low-risk casual replies
+                <small>
+                  {" "}
+                  Sends eligible AI drafts to the pinned tester without
+                  approval. The model can misunderstand or invent details.
+                </small>
+              </label>
+            )}
             <label>
               Reply language
               <select name="language" defaultValue={r.language}>

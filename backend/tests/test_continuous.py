@@ -118,3 +118,45 @@ async def test_continuous_greeting_dispatch(
     assert sent["text"] == LABEL + expected
     assert f.rx.cards["22"]["state"] == "accepted"
     assert f.rx.s["history"]["22"] == [[message, LABEL + expected]]
+
+
+@pytest.mark.parametrize(
+    "enabled,message,reply,approval,confidence,expected",
+    [
+        (
+            True,
+            "How was the life bro",
+            "Not bad, just hanging in there. What's up with you?",
+            False,
+            0.95,
+            True,
+        ),
+        (False, "How was the life bro", "Good to hear from you!", False, 0.95, False),
+        (True, "How are you bro?", "Thanks for checking in!", True, 0.95, False),
+        (True, "How are you bro?", "Thanks for checking in!", False, 0.65, False),
+        (True, "Where are you?", "Just around the corner.", False, 0.95, False),
+        (True, "How was the life bro", "Call me on 12345", False, 0.95, False),
+        (True, "How was the life bro", "I will join.", False, 0.95, False),
+    ],
+)
+async def test_casual_opt_in(
+    continuous, enabled, message, reply, approval, confidence, expected
+):
+    f = continuous
+    f.set(simple_greetings=True, casual_replies=enabled)
+    f.draft_override = dict(
+        intent="casual",
+        reply=reply,
+        language="english",
+        confidence=confidence,
+        requires_approval=approval,
+        risk_level="low",
+        suggested_action="draft",
+    )
+    await f.batch(f.msg(text=message))
+    assert len(f.inputs) == 1
+    assert len(f.sent) == int(expected), f.rx.cards
+    if expected:
+        assert f.sent[0]["text"] == LABEL + reply and f.sent[0]["chat_id"] == 22
+    else:
+        assert f.rx.cards["22"]["state"] == "review required"
