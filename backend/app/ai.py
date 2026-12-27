@@ -231,7 +231,11 @@ class Nim:
             raise Unavailable
         schema = OrdinaryResult if ordinary else Result
         guidance = (
-            conversation.prompt(data)
+            (
+                conversation.playground_prompt(data["language"])
+                if playground
+                else conversation.prompt(data)
+            )
             + " Provide all fields, including confidence, risk_level and requires_approval. For harmless greetings use casual, low risk and draft. Respond with a JSON object only. Schema "
             + json.dumps(schema.model_json_schema(), separators=(",", ":"))
             if ordinary

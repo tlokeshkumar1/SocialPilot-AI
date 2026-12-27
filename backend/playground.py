@@ -156,20 +156,12 @@ class Lab:
                 r"nvapi-|\b\d{6,16}:[\w-]{20,}|-----BEGIN .*PRIVATE KEY", raw, re.I
             ):
                 raise HTTPException(422)
-            reading, detail = conversation.fact_request(data.message)
-            if self.nim and reading and not data.owner_facts.strip():
-                self.pending = None
-                return dict(
-                    needs_fact=f"{reading} In Facts for this reply only, add {detail} using sample details. No request was sent."
-                )
             ticket = secrets.token_urlsafe()
             self.pending = (ticket, time.monotonic() + 90, payload)
             return dict(
-                reading=reading,
                 ticket=ticket,
                 payload=payload,
-                target=conversation.SCRIPTS[conversation.target(payload)],
-                topic=conversation.topic(data.message),
+                target=conversation.SCRIPTS[data.language],
             )
 
         @app.post("/api/v1/playground/confirm", dependencies=[Depends(owner)])
@@ -227,7 +219,7 @@ class Lab:
                     or "nvapi-" in out.reply.lower()
                 ):
                     raise ai.Unavailable("QUALITY_CHECK_FAILED")
-                reason = conversation.issue(payload, out) if nim else None
+                reason = conversation.playground_review(payload, out) if nim else None
                 # This isolated lab exposes the actual draft for evaluation only.
                 # Delivery continues to apply the stricter policy in Selective.
                 return dict(

@@ -17,6 +17,12 @@ Current status supersedes historical entries below. Live results refer only to t
 | 11 | WhatsApp integration | BLOCKED | Eligibility and access outstanding |
 | 12 | Live deployment | BLOCKED | No hosting or public activation authorized |
 
+## Model-driven playground · Stages 4–6 · OFFLINE_VERIFIED
+
+This supersedes the earlier mandatory meal and family fact checks. NVIDIA playground requests now use the complete message, optional facts and user-selected language without local topic routing. Blank facts allow fictional everyday details in a clearly labeled sample. Each approval permits one attempt. Telegram delivery checks and offline templates remain separate.
+
+225 backend tests passed, including mocked requests for compound questions and blank facts. Ruff, frontend build, Vitest and offline Chromium passed. Live multilingual quality remains IN_PROGRESS.
+
 ## Direct conversational replies · OFFLINE_VERIFIED
 
 The NVIDIA playground now shows validated model drafts with separate review warnings. No local template substitution. Single-turn owner facts support direct replies. Removed canned question examples and phrase requirements from the live prompt and validator. Telegram retains separate review and delivery gates. Offline simulation still uses templates.

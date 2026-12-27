@@ -24,6 +24,7 @@ async def lab(monkeypatch, tmp_path):
         body = json.loads(req.content)
         assert req.url.host == "integrate.api.nvidia.com"
         assert body["model"] == ai.LIGHTNING and body["max_tokens"] == 256
+        state["system"] = body["messages"][0]["content"]
         calls.append(json.loads(body["messages"][1]["content"]))
         assert "requires_approval" in body["messages"][0]["content"]
         if state.get("timeout"):
@@ -235,6 +236,14 @@ async def test_owner_facts_are_explicit_and_not_retained(lab):
 @pytest.mark.parametrize(
     "message",
     [
+        "thinava",
+        "thinava, em chesthunav",
+        "em chesthunav? thinava?",
+        "thinava em chesthunav",
+        "apka pappa kaise hei",
+        "idhar aoo",
+        "em chesthunav bro",
+        "any new plans for tomorrow?",
         "Thinava ra?",
         "thinava bro",
         "kya khana kaiye hai bhai",
@@ -243,27 +252,24 @@ async def test_owner_facts_are_explicit_and_not_retained(lab):
         "Have you eaten yet?",
     ],
 )
-async def test_missing_meal_fact(lab, message):
-    c, runner, calls, _, _ = lab
-    await prepare(c)
+async def test_dynamic_draft_without_facts(lab, message, monkeypatch):
+    from app import conversation
+
+    def forbidden(*args):
+        pytest.fail("Playground used a fixed topic or language rule")
+
+    for name in ("topic", "detect", "meal_reading", "prompt"):
+        monkeypatch.setattr(conversation, name, forbidden)
+    c, _, calls, state, _ = lab
+    state["reply"] = "Sample " + secrets.token_hex(4)
     result = (
         await c.post("playground/prepare", json=dict(message=message, owner_facts="  "))
     ).json()
-    assert "eaten" in result["needs_fact"]
-    assert runner.pending is None and not calls and runner.simulated == 0
-
-
-@pytest.mark.parametrize(
-    "message,expected",
-    [
-        ("thinava, em chesthunav", "doing now"),
-        ("em chesthunav? thinava?", "doing now"),
-        ("thinava em chesthunav", "doing now"),
-        ("apka pappa kaise hei", "father"),
-    ],
-)
-async def test_personal_questions_before_inference(lab, message, expected):
-    c, runner, calls, _, _ = lab
-    result = (await c.post("playground/prepare", json=dict(message=message))).json()
-    assert expected in result["needs_fact"]
-    assert not calls and runner.pending is None
+    assert not calls and "owner_facts" not in result["payload"]
+    approval = dict(ticket=result["ticket"], approve=True)
+    draft = (await c.post("playground/confirm", json=approval)).json()
+    assert draft["reply"] == state["reply"]
+    assert calls == [result["payload"]] and calls[0]["message"] == message
+    assert conversation.playground_prompt("match") in state["system"]
+    assert (await c.post("playground/confirm", json=approval)).status_code == 409
+    assert len(calls) == 1

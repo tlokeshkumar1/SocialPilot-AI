@@ -8,9 +8,7 @@ export type Lab = {
   limit: number;
 };
 type Review = {
-  reading?: string;
   target: string;
-  topic: string;
   ticket: string;
   payload: Record<string, string>;
 };
@@ -59,11 +57,6 @@ export function Playground({
           language,
         });
         show(undefined);
-        if (proposal.needs_fact) {
-          notice(proposal.needs_fact);
-          document.getElementById("reply-facts")?.focus();
-          return;
-        }
         review(proposal);
       } else {
         const r = await request("playground/confirm", {
@@ -146,9 +139,7 @@ export function Playground({
           <h2>
             {lab.live ? "Review one NVIDIA request" : "Review local simulation"}
           </h2>
-          {preview.reading && <p>Likely meaning · {preview.reading}</p>}
           <p>Language guide · {preview.target}</p>
-          <p>Topic hint · {preview.topic}</p>
           {Object.entries(preview.payload).map(
             ([k, v]) =>
               v && (
@@ -225,13 +216,12 @@ export function Playground({
           </label>
           {lab.live && (
             <label>
-              Facts for this reply only
+              Optional facts for this reply
               <textarea
-                id="reply-facts"
                 maxLength={180}
                 value={facts}
                 onChange={(e) => setFacts(e.target.value)}
-                placeholder="Optional synthetic detail, e.g. I just finished lunch. Included in this request only."
+                placeholder="Leave blank for a fictional sample, or add details for this turn."
               />
             </label>
           )}
@@ -272,6 +262,12 @@ export function Playground({
       {result && (
         <article aria-live="polite">
           <h2>{lab.live ? "Lightning draft" : "Offline template"}</h2>
+          {lab.live && (
+            <p>
+              Fictional sample · Personal details may be invented. Telegram is
+              disconnected.
+            </p>
+          )}
           {result.reason && (
             <p role="status">
               Review only · {result.reason}. This is the original model output.
