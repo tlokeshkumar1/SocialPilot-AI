@@ -608,6 +608,7 @@ class Selective(Receiver):
                             or out.intent == "casual"
                             or conversation.topic(text)
                             in (
+                                "family",
                                 "location",
                                 "invitation",
                                 "meal",

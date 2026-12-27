@@ -251,3 +251,19 @@ async def test_missing_meal_fact(lab, message):
     ).json()
     assert "eaten" in result["needs_fact"]
     assert runner.pending is None and not calls and runner.simulated == 0
+
+
+@pytest.mark.parametrize(
+    "message,expected",
+    [
+        ("thinava, em chesthunav", "doing now"),
+        ("em chesthunav? thinava?", "doing now"),
+        ("thinava em chesthunav", "doing now"),
+        ("apka pappa kaise hei", "father"),
+    ],
+)
+async def test_personal_questions_before_inference(lab, message, expected):
+    c, runner, calls, _, _ = lab
+    result = (await c.post("playground/prepare", json=dict(message=message))).json()
+    assert expected in result["needs_fact"]
+    assert not calls and runner.pending is None

@@ -135,3 +135,20 @@ def test_simple_greeting():
         update=dict(reply="Hi!", intent="casual")
     )
     assert not lang.issue(dict(message="hi", language="match"), out)
+
+
+def test_compound_and_hinglish():
+    from types import SimpleNamespace
+
+    data = dict(message="thinava, em chesthunav", language="match")
+    assert "BOTH" in lang.prompt(data)
+    assert lang.issue(
+        data, SimpleNamespace(reply="thinava, nuvvu entha? okkadu chesina?")
+    )
+    assert lang.topic("kya khar rahe hoo") == "activity"
+    assert lang.topic("hi, how are you") == "greeting"
+    assert lang.topic("idhar aoo") == "invitation"
+    assert lang.issue(
+        dict(message="idhar aoo"), SimpleNamespace(reply="Aao aao! Kya baat hai?")
+    )
+    assert lang.topic("apka pappa kaise hei") == "family"

@@ -182,3 +182,7 @@ Each row gives the tested scope, source paths, dependencies and the next accepta
 The NVIDIA playground checks recognized meal questions before issuing a confirmation ticket. It shows the likely meaning and asks for a one-turn fact when missing. Added Hinglish, native-script and English forms alongside Romanized Telugu. Future plans, glosses and follow-up questions on this path require review. Matching is heuristic and does not verify factual consistency.
 
 216 backend tests passed. Frontend build, unit test, offline Chromium and mocked meal review passed. Live language quality remains unverified. No Telegram delivery or NVIDIA request.
+
+### 2026-12-27 · Stages 4–5 · OFFLINE_VERIFIED
+
+Recognized compound meal and activity questions now request sample facts before inference. Added Hinglish activity variants, father-specific context and invitation direction checks. The backend suite passed 221 tests. These heuristics cover selected variations. Live NVIDIA fluency remains unverified.

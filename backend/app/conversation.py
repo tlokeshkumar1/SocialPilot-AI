@@ -17,7 +17,7 @@ HINDI_MEAL = r"(?:(?:bhai|tumne|aapne|kya) )*(?:khana|khaana|lunch|dinner) (?:kh
 OTHER_MEAL = r"(?:తిన్నావా|తిన్నారా)(?: రా)?|खाना खाया(?: क्या)?|(?:what )?(?:did you eat|have you eaten)(?: yet| today)?"
 
 
-def meal_reading(text):
+def single_meal(text):
     s = clean(text)
     if (
         re.fullmatch(MEAL, s)
@@ -34,7 +34,7 @@ def meal_reading(text):
     return ""
 
 
-HINDI_ACTIVITY = r"(?:(?:bhatha|bhai|bhaiya|yaar|bro) )?kya kh?ar (?:rahe|rhe|rahi|rhi) ho(?: (?:bhai|yaar|bro))?"
+HINDI_ACTIVITY = r"(?:(?:bhatha|bhai|bhaiya|yaar|bro) )?kya kh?ar (?:rahe|rhe|rahi|rhi) ho+(?: (?:bhai|yaar|bro))?"
 INVITE = r"\b(?:vel[dt]h?a+ma+|podh?a+ma+|vasta+va+|vastha+va+|chaloge|chalein|shall we|want to join|let's go)\b"
 LOCATION = r"\b(?:kahaa?n?|kidhar|ekkada|where are you|where r u)\b"
 GREETING = r"(?:hi+|hey+|hello+|hii+|namaste|hola)(?: (?:there|bro|ra|bhai|andi))?"
@@ -53,6 +53,43 @@ def clean(text):
         .replace(",", " ")
         .split()
     ).strip(" ?!.…")
+
+
+FATHER = r"(?:(?:aap|ap|tum)k[ae] )?(?:pap+a|papa ji|dad|pitaji) kaise h(?:ai|ei)n?"
+COME = r"(?:bhai )?(?:idhar|yahan|yahaan) a+o+(?: (?:bhai|ek baar|ekh bhar))?"
+
+
+def meal_reading(text):
+    # Keep clause boundaries before clean() removes punctuation.
+    single = single_meal(text)
+    if single:
+        return single
+    parts = re.split(r"(?:[,?!;.]+|\b(?:and|aur|inka)\b)\s*", text, flags=re.I)
+    parts = [clean(x) for x in parts if clean(x)]
+    if len(parts) == 1:
+        for pattern in (ACTIVITY, HINDI_ACTIVITY):
+            match = re.fullmatch(rf"(.+?) ({pattern})", parts[0])
+            if match:
+                parts = list(match.groups())
+                break
+    meal = next((reading for part in parts if (reading := single_meal(part))), "")
+    if meal and any(
+        re.fullmatch(ACTIVITY, x) or re.fullmatch(HINDI_ACTIVITY, x) for x in parts
+    ):
+        return meal + " What are you doing now?"
+    return meal
+
+
+def fact_request(text):
+    if re.fullmatch(FATHER, clean(text)):
+        return "How is your father?", "a shareable update about your father"
+    reading = meal_reading(text)
+    example = (
+        "whether you ate and what you are doing now"
+        if "doing now" in reading
+        else "what you ate or whether you have eaten yet"
+    )
+    return reading, example
 
 
 def detect(text):
@@ -91,13 +128,19 @@ def topic(text):
         return "advertising"
     if recruiting(s):
         return "recruitment"
-    if re.fullmatch(GREETING, s):
+    if re.fullmatch(FATHER, s):
+        return "family"
+    if re.fullmatch(COME, s):
+        return "invitation"
+    if re.fullmatch(GREETING, s) or re.fullmatch(
+        r"(?:(?:hi|hey|hello) )?how are you", s
+    ):
         return "greeting"
     if re.search(INVITE, s):
         return "invitation"
     if re.search(LOCATION, s):
         return "location"
-    if meal_reading(s):
+    if meal_reading(text):
         return "meal"
     if re.fullmatch(ACTIVITY, s) or re.fullmatch(HINDI_ACTIVITY, s):
         return "activity"
@@ -108,6 +151,7 @@ def prompt(data):
     lang = target(data)
     kind = topic(data["message"])
     hint = {
+        "family": "The sender asks about your father. Preserve the subject. Only report an approved update about him, never your own status.",
         "greeting": "Return a short friendly greeting. No status update or follow-up question.",
         "meal": f"{meal_reading(data['message'])} Answer in first person using only owner_facts. Preserve negation, food, number and past or present perfect tense. No future plans, follow-up question, translation or gloss. For Romanized Telugu, thinnanu means I ate and inka thinaledu means I haven't eaten yet.",
         "activity": "They ask what you are doing. Use owner_facts if supplied. Otherwise the only known activity is replying to this chat.",
@@ -117,6 +161,10 @@ def prompt(data):
         "advertising": "Marketing. Classify advertising and require review.",
         "general": "Infer the purpose of the latest turn. Respond to the actual request.",
     }[kind]
+    if kind == "meal" and "doing now" in meal_reading(data["message"]):
+        hint += " Answer BOTH questions in order, including the current activity. Never echo either question."
+    if re.fullmatch(COME, clean(data["message"])):
+        hint = "The sender asks you to come to them. Acknowledge their request without reversing direction, promising travel or changing the subject."
     return (
         f"Write one brief natural chat reply in {SCRIPTS[lang]}. "
         + (f"Set language to {lang}. " if lang != "match" else "")
@@ -145,6 +193,14 @@ def issue(data, out):
         )
     ):
         return "Expected a direct meal answer without a translation or future plan"
+    if re.fullmatch(COME, clean(text)) and re.search(
+        r"\b(?:aao|aaja|aa raha|aa rahi|aaunga|aaungi)\b", reply
+    ):
+        return "Check invitation direction or travel commitment"
+    if topic(text) == "family" and not re.search(
+        r"\b(?:pap+a|dad|father|pitaji|pita|nanna)\b|पापा|पिता|నాన్న", reply
+    ):
+        return "Check who the update is about"
     if commitment(reply):
         return "Possible commitment or personal claim"
     if not reply or not any(c.isalpha() for c in reply):
