@@ -329,3 +329,34 @@ async def test_manual_owner_takeover_recovery(lab):
     lab.profile.conn.close()
     lab.profile = Profile(lab.path, lab.passphrase)
     assert lab.profile.data["rules"]["22"]["mode"] == "Paused"
+
+
+@pytest.mark.parametrize(
+    "text,intent,language",
+    [
+        (
+            "Hi Lokesh, we have a Python developer opening. Are you interested in discussing this opportunity?",
+            "recruitment",
+            "english",
+        ),
+        ("em chesthunav", "casual", "romanized_telugu"),
+        ("Em chestunnavu?", "casual", "romanized_telugu"),
+        ("em chesthunav send details", "unknown", "english"),
+        ("store opening", "unknown", "english"),
+    ],
+)
+async def test_ordinary_templates(lab, text, intent, language):
+    lab.rx.nim = None
+    lab.set()
+    await lab.batch(lab.msg(text=text))
+    card = lab.rx.cards["22"]
+    assert (card["intent"], card["language"]) == (intent, language)
+    if intent == "unknown":
+        assert not lab.sent and card["state"] == "review required"
+    else:
+        assert (
+            card["state"] == "simulated" and "introduce yourself" not in card["reply"]
+        )
+        await lab.batch(lab.msg(2, mid=6, text=text))
+        assert lab.rx.cards["22"]["state"] == "cooldown active"
+        assert len(lab.sent) == 1

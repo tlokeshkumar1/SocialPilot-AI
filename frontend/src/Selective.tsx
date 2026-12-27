@@ -288,8 +288,16 @@ export function Selective({
               </h2>
               <p>{c.text}</p>
               <small>
-                {c.intent} {c.language}
+                {c.intent && c.intent + " · "}
+                {c.language?.replace("_", " ")}
               </small>
+              {c.state === "review required" && (
+                <p>
+                  {c.intent === "unknown"
+                    ? "Intent unclear. Auto reply was held."
+                    : "This message needs human review."}
+                </p>
+              )}
               {c.state === "Manual approval" ? (
                 <form
                   onSubmit={(e) => {

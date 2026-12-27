@@ -19,6 +19,8 @@ Current status supersedes historical entries below. Live results refer only to t
 
 ## Selective replies · OFFLINE_VERIFIED
 
+Simulator follow-up · 138 backend tests passed with one plugin warning. Frontend test, build, Ruff, Prettier and Chromium simulator passed. Developer opening and common Romanized Telugu check-ins have local templates. Unknown messages still require review. The live model schema and dispatch gates are unchanged.
+
 - Continued from fec3f68. The [Windows guide](SELECTIVE.md) covers ordinary messages, encrypted profiles, simulation and the bounded live gate. Multi-contact live use is locked.
 - 133 backend tests passed with one pytest plugin deprecation warning. Ruff and frontend Prettier checks passed. One frontend test passed. TypeScript and production build passed. Chromium passed the main dashboard, rehearsal, polling inbox, manual draft and selective simulator. Android TypeScript and offline Expo export passed.
 - Mock coverage includes excluded and unknown senders with zero inference, all five modes and languages, revocation, interruption, pending cancellation, replay suppression, one-attempt limits, storage encryption, daily budget and ambiguous sends. No live provider requests or additional deliveries in this work. Real template quality, live timing and stop/revocation behavior remain unverified.

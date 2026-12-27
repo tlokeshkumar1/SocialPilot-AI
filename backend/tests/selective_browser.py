@@ -62,9 +62,14 @@ with tempfile.TemporaryDirectory() as tmp:
             page.get_by_text("22 · Auto reply").wait_for()
             page.get_by_text("Start simulation").click()
             page.get_by_text("Polling · simulation only").wait_for()
-            page.get_by_label("Test message").fill("Could we discuss the project?")
+            page.get_by_label("Test message").fill(
+                "Hi Lokesh, we have a Python developer opening. Are you interested in discussing this opportunity?"
+            )
             page.get_by_text("Simulate message").click()
             page.get_by_text("22 · simulated").wait_for()
+            card = page.locator("section article").last
+            assert card.bounding_box()["width"] > 440
+            page.get_by_text("recruitment · english").wait_for()
             page.get_by_label("Owner takeover").check()
             page.get_by_text("Simulate message").click()
             page.get_by_text("22 · Paused").wait_for()

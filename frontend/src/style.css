@@ -234,3 +234,12 @@ input[type="checkbox"] {
     display: block;
   }
 }
+.selective .panes > section {
+  display: block;
+  min-width: 0;
+  margin: 0;
+}
+.selective textarea {
+  min-height: 6rem;
+  resize: vertical;
+}

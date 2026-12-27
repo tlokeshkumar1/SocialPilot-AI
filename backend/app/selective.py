@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import json
+import re
 import secrets
 import sqlite3
 import time
@@ -19,6 +20,43 @@ from . import ai, db
 from .polling import UPDATES, Halt, Receiver
 
 LABEL = "AI assistant · "
+
+
+class CheckIn(ai.Result):
+    """Only the offline simulator can emit this extra intent."""
+
+    intent: Literal["casual"]
+
+
+def simulate_reply(text, language):
+    kind = ai.classify(text)
+    if kind == "unknown":
+        if re.search(
+            r"\b(?:developer|engineer|programmer|designer|analyst)\s+(?:openings?|positions?|roles?)\b",
+            text,
+            re.I,
+        ):
+            kind = "recruitment"
+        elif re.fullmatch(
+            r"(?:e+m+i?|yem)\s*che+s(?:th|t)u+n+a+v+u*[?!. ]*", text, re.I
+        ):
+            lang = "romanized_telugu" if language == "match" else language
+            return CheckIn(
+                intent="casual",
+                language=lang,
+                risk_level="low",
+                confidence=0.8,
+                suggested_action="draft",
+                requires_approval=True,
+                reply={
+                    "romanized_telugu": "Cheppu, enti sangathulu?",
+                    "english": "Hey, what’s up?",
+                    "telugu": "చెప్పు, ఏంటి సంగతులు?",
+                    "hindi": "बताओ, क्या चल रहा है?",
+                    "hinglish": "Batao, kya chal raha hai?",
+                }[lang],
+            )
+    return ai.mock(text, kind, language)
 
 
 class Rule(BaseModel):
@@ -260,7 +298,15 @@ class Selective(Receiver):
         ):
             return False
         recent = [t for t in self.s["sent"].get(k, []) if now - t < 3600]
-        return len(recent) < r.hourly and (not recent or now - recent[-1] >= r.cooldown)
+        if len(recent) >= r.hourly or (recent and now - recent[-1] < r.cooldown):
+            if not self.live and card["state"] == "queued":
+                card["state"] = (
+                    "hourly limit reached"
+                    if len(recent) >= r.hourly
+                    else "cooldown active"
+                )
+            return False
+        return True
 
     def incoming(self, u):
         change = u.get("business_connection")
@@ -347,7 +393,8 @@ class Selective(Receiver):
         )
         self.cards[k] = card
         if not self.eligible(k, card):
-            self.cards.pop(k)
+            if card["state"] == "queued":
+                self.cards.pop(k)
             return
         return k, card
 
@@ -485,7 +532,7 @@ class Selective(Receiver):
             else:
                 if not await reserve():
                     raise ai.Unavailable
-                out = ai.mock(text, ai.classify(text), r.language)
+                out = simulate_reply(text, r.language)
             if not self.eligible(k, card):
                 return
             card.update(intent=out.intent, language=out.language)
