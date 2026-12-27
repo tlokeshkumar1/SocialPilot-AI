@@ -1,7 +1,7 @@
 # SocialPilot AI
 Your conversations, your rules.
 
-Single-owner offline preview. Source recovery found only specifications, so this is a fresh checkpoint. No existing remote account, API key, cloud VM, or GPU is needed. Drafts and approvals never send messages.
+Single-owner preview. The default app and selective simulator use mock providers. Explicitly authorized local pilots can contact real providers. See [selective replies](docs/SELECTIVE.md) for the ordinary-message dashboard and activation limits.
 
 ## Try it locally
 

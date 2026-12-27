@@ -207,3 +207,30 @@ input[type="checkbox"] {
     font-size: 22px;
   }
 }
+.selective .panes {
+  display: grid;
+  grid-template-columns: minmax(260px, 2fr) minmax(300px, 3fr);
+  gap: 24px;
+  align-items: start;
+}
+.selective label {
+  display: block;
+  margin: 12px 0;
+}
+.selective textarea,
+.selective select,
+.selective input:not([type="checkbox"]) {
+  display: block;
+  width: 100%;
+}
+.selective article {
+  overflow-wrap: anywhere;
+}
+.selective button {
+  margin: 8px 0;
+}
+@media (max-width: 720px) {
+  .selective .panes {
+    display: block;
+  }
+}

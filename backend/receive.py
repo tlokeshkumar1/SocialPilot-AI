@@ -90,6 +90,8 @@ def dashboard(receiver, password):
 
     @app.get("/api/v1/dashboard", dependencies=[Depends(owner)])
     async def inbox():
+        if hasattr(receiver,"snapshot"):
+            return await receiver.snapshot()
         return dict(
             receiver=receiver.status,
             controlled=receiver.view() if hasattr(receiver, "view") else None,

@@ -1,0 +1,346 @@
+import { useState } from "react";
+const defaults = {
+  mode: "Disabled",
+  excluded: false,
+  instructions: "",
+  language: "match",
+  memory: 0,
+  hourly: 3,
+  cooldown: 60,
+  start: 0,
+  end: 24,
+  weekends: true,
+};
+type Rule = typeof defaults;
+export type Profile = {
+  stopped: boolean;
+  tester: string;
+  revision: number;
+  live: boolean;
+  rules: Record<string, Rule>;
+  usage: { attempts: number; tokens: number };
+  limit: number;
+  uncertain: string[];
+  cards: Record<
+    string,
+    {
+      state: string;
+      text: string;
+      ticket: string;
+      intent?: string;
+      reply: string;
+      language?: string;
+    }
+  >;
+};
+export function Selective({
+  profile: p,
+  status,
+  request,
+  refresh,
+}: {
+  profile: Profile;
+  status: string;
+  request: (path: string, body: unknown) => Promise<unknown>;
+  refresh: () => Promise<unknown>;
+}) {
+  const [id, set] = useState(p.tester),
+    [notice, show] = useState("");
+  const r = p.rules[id] ?? defaults;
+  async function run(path: string, body: unknown = {}) {
+    show("");
+    try {
+      await request(path, body);
+      await refresh();
+      if (path === "selective/rule")
+        show("Rule saved. Previous memory cleared.");
+    } catch {
+      show(
+        "Action unconfirmed. Refresh the status before continuing. Never retry an uncertain send.",
+      );
+    }
+  }
+  return (
+    <main className="selective">
+      <header>
+        <b>{p.live ? "Live Telegram · one attempt" : "Offline simulation"}</b>
+        <button
+          className="stop"
+          onClick={() => run("automation/emergency-stop")}
+        >
+          Emergency stop
+        </button>
+        <button
+          className="soft"
+          onClick={async () => {
+            await run("auth/logout");
+            location.reload();
+          }}
+        >
+          Sign out
+        </button>
+      </header>
+      <h1>Selective replies</h1>
+      <article>
+        <h2>{status}</h2>
+        <p>
+          {p.live ? "NVIDIA" : "Simulated"} today · {p.usage.attempts} /{" "}
+          {p.limit} attempts · {p.usage.tokens} tokens · UTC
+        </p>
+        <p>
+          Unknown contacts are blocked. Owner replies pause the contact. All
+          replies include an AI label.
+        </p>
+        {p.stopped && (
+          <button
+            disabled={!!p.uncertain.length}
+            onClick={() => {
+              if (
+                !p.live ||
+                confirm(
+                  "Start five minutes of real polling for the pinned tester? The saved mode may share text and memory with NVIDIA and automatically send one real reply.",
+                )
+              )
+                void run("selective/start", { revision: p.revision });
+            }}
+          >
+            {p.live ? "Start live pilot" : "Start simulation"}
+          </button>
+        )}
+        {p.uncertain.map((k) => (
+          <p key={k}>
+            Delivery uncertain · …{k.slice(-4)}. Check Telegram manually. Do not
+            resend.
+            <button
+              disabled={!p.stopped}
+              onClick={() => {
+                if (
+                  confirm(
+                    "Already checked Telegram? Clear the lock without resending?",
+                  )
+                )
+                  void run("selective/resolve/" + k);
+              }}
+            >
+              Resolve without retry
+            </button>
+          </p>
+        ))}
+      </article>
+      <p role="status">{notice}</p>
+      <div className="panes">
+        <article>
+          <h2>Contact rules</h2>
+          {!p.live && (
+            <label>
+              Simulated user ID
+              <input
+                value={id}
+                onChange={(e) => set(e.target.value)}
+                inputMode="numeric"
+              />
+            </label>
+          )}
+          {Object.entries(p.rules).map(([k, v]) => (
+            <button className="soft" key={k} onClick={() => set(k)}>
+              {p.live ? "Pinned tester" : k} ·{" "}
+              {v.excluded ? "Excluded" : v.mode}
+            </button>
+          ))}
+          <form
+            key={id + "-" + p.revision}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const form = new FormData(e.currentTarget);
+              const rule = Object.fromEntries(
+                Object.entries(defaults).map(([key, val]) => [
+                  key,
+                  typeof val === "number"
+                    ? Number(form.get(key))
+                    : typeof val === "boolean"
+                      ? form.has(key)
+                      : form.get(key),
+                ]),
+              );
+              void run("selective/rule", {
+                contact: id,
+                rule,
+                revision: p.revision,
+              });
+            }}
+          >
+            <label>
+              Mode
+              <select name="mode" defaultValue={r.mode}>
+                {[
+                  "Disabled",
+                  "Draft only",
+                  "Auto reply",
+                  "Manual approval",
+                  "Paused",
+                ].map((m) => (
+                  <option key={m}>{m}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <input
+                name="excluded"
+                type="checkbox"
+                defaultChecked={r.excluded}
+              />{" "}
+              Exclude this contact
+            </label>
+            <label>
+              Reply language
+              <select name="language" defaultValue={r.language}>
+                {[
+                  "match",
+                  "english",
+                  "telugu",
+                  "hindi",
+                  "hinglish",
+                  "romanized_telugu",
+                ].map((m) => (
+                  <option key={m}>{m}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              AI instructions
+              <textarea
+                name="instructions"
+                maxLength={180}
+                defaultValue={r.instructions}
+              />
+            </label>
+            {!p.live && (
+              <small>
+                Local templates preview language and rules. Custom wording
+                requires NVIDIA.
+              </small>
+            )}
+            {(
+              [
+                ["memory", "Remembered turns", 0, 3],
+                ["hourly", "Replies per hour", 1, 20],
+                ["cooldown", "Minimum seconds between replies", 10, 3600],
+                ["start", "Start hour · IST", 0, 23],
+                ["end", "End hour · IST", 1, 24],
+              ] as const
+            ).map(([key, name, min, max]) => (
+              <label key={key}>
+                {name}
+                <input
+                  required
+                  type="number"
+                  min={min}
+                  max={max}
+                  name={key}
+                  defaultValue={r[key]}
+                />
+              </label>
+            ))}
+            <label>
+              <input
+                name="weekends"
+                type="checkbox"
+                defaultChecked={r.weekends}
+              />{" "}
+              Include weekends
+            </label>
+            <button>Save rule</button>
+            <small>
+              Saving clears pending replies and memory for this contact.
+            </small>
+          </form>
+        </article>
+        <section>
+          {!p.live && (
+            <article>
+              <h2>Try an ordinary message</h2>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const f = new FormData(e.currentTarget);
+                  void run("selective/example", {
+                    contact: id,
+                    text: f.get("text"),
+                    outgoing: f.has("outgoing"),
+                  });
+                }}
+              >
+                <label>
+                  Test message
+                  <textarea name="text" required maxLength={600} />
+                </label>
+                <label>
+                  <input type="checkbox" name="outgoing" /> Owner takeover
+                </label>
+                <button disabled={p.stopped}>Simulate message</button>
+              </form>
+            </article>
+          )}
+          {Object.entries(p.cards).map(([k, c]) => (
+            <article key={c.ticket}>
+              <h2>
+                {p.live ? "Pinned tester" : k} · {c.state}
+              </h2>
+              <p>{c.text}</p>
+              <small>
+                {c.intent} {c.language}
+              </small>
+              {c.state === "Manual approval" ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const text = new FormData(e.currentTarget).get("reply");
+                    if (
+                      !p.live ||
+                      confirm("Send this real reply with AI disclosure?")
+                    )
+                      void run("selective/decision", {
+                        ticket: c.ticket,
+                        approve: true,
+                        text,
+                      });
+                  }}
+                >
+                  <label>
+                    AI assistant ·{" "}
+                    <textarea
+                      name="reply"
+                      maxLength={700}
+                      required
+                      defaultValue={c.reply.replace(/^AI assistant · /, "")}
+                    />
+                  </label>
+                  <button>
+                    {p.live ? "Approve real reply" : "Approve simulation"}
+                  </button>
+                </form>
+              ) : (
+                <p>{c.reply}</p>
+              )}
+              {["Manual approval", "Draft only", "review required"].includes(
+                c.state,
+              ) && (
+                <button
+                  className="soft"
+                  onClick={() =>
+                    run("selective/decision", {
+                      ticket: c.ticket,
+                      approve: false,
+                    })
+                  }
+                >
+                  Discard
+                </button>
+              )}
+            </article>
+          ))}
+        </section>
+      </div>
+    </main>
+  );
+}

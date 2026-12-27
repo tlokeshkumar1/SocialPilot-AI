@@ -1,3 +1,28 @@
+# SocialPilot AI · current 12-stage roadmap
+
+Current status supersedes historical entries below. Live results refer only to the owner-reported controlled demonstration.
+
+| # | Area | Status | Scope |
+|---|---|---|---|
+| 01 | Environment and architecture | OFFLINE_VERIFIED | Local development and build |
+| 02 | Backend foundation | OFFLINE_VERIFIED | API and persistence regression |
+| 03 | Contact permission engine | OFFLINE_VERIFIED | Per-contact rules, exclusion and takeover |
+| 04 | NVIDIA NIM integration | LIVE_VERIFIED | Synthetic and manual Lightning draft. Ordinary-message schema tested offline |
+| 05 | Message processing | LIVE_VERIFIED | Manual workflow. Selective automation OFFLINE_VERIFIED |
+| 06 | Web dashboard | LIVE_VERIFIED | Manual flow. New selective controls OFFLINE_VERIFIED |
+| 07 | Android app | IN_PROGRESS | TypeScript and bundle passed. Signing and device pending |
+| 08 | Telegram integration | LIVE_VERIFIED | One manual reply. Automatic send, stop and revocation tests BLOCKED pending approval |
+| 09 | Instagram integration | IN_PROGRESS | Mock OAuth only |
+| 10 | Docker and ARM64 | IN_PROGRESS | Prior configuration checks. ARM64 runtime outstanding |
+| 11 | WhatsApp integration | BLOCKED | Eligibility and access outstanding |
+| 12 | Live deployment | BLOCKED | No hosting or public activation authorized |
+
+## Selective replies · OFFLINE_VERIFIED
+
+- Continued from fec3f68. The [Windows guide](SELECTIVE.md) covers ordinary messages, encrypted profiles, simulation and the bounded live gate. Multi-contact live use is locked.
+- 133 backend tests passed with one pytest plugin deprecation warning. Ruff and frontend Prettier checks passed. One frontend test passed. TypeScript and production build passed. Chromium passed the main dashboard, rehearsal, polling inbox, manual draft and selective simulator. Android TypeScript and offline Expo export passed.
+- Mock coverage includes excluded and unknown senders with zero inference, all five modes and languages, revocation, interruption, pending cancellation, replay suppression, one-attempt limits, storage encryption, daily budget and ambiguous sends. No live provider requests or additional deliveries in this work. Real template quality, live timing and stop/revocation behavior remain unverified.
+
 # Controlled Telegram draft and manual reply
 
 - LIVE_VERIFIED (owner-reported) — previous receive-only session displayed one eligible Telegram test message. No reply sent. Earlier synthetic Lightning test is independent.

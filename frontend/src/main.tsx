@@ -1,3 +1,4 @@
+import { Selective, type Profile } from "./Selective";
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, NavLink, useLocation } from "react-router-dom";
@@ -228,6 +229,7 @@ function Review({
 }
 
 type Data = {
+  selective?: Profile;
   demo?: boolean;
   controlled?: Control;
   receiver?: string;
@@ -327,6 +329,17 @@ export function App() {
           "Loading…"
         )}
       </main>
+    );
+  if (d.selective)
+    return (
+      <Selective
+        profile={d.selective}
+        status={
+          q.isError ? "Disconnected · stop in the terminal" : (d.receiver ?? "")
+        }
+        request={request}
+        refresh={() => q.refetch()}
+      />
     );
   if (d.receiver)
     return (

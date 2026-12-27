@@ -1,0 +1,43 @@
+# Selective Telegram replies
+
+The existing receive.py demonstration remains available. The selective runner reuses its local dashboard, Telegram transport, Lightning client and daily quota. It has its own encrypted policy store. It starts stopped and denies every unlisted contact. No existing demo settings are imported.
+
+## Windows simulation
+
+Stop previous receivers. From an existing checkout with the backend virtual environment installed, use PowerShell.
+
+```powershell
+Set-Location D:\Projects\SocialPilot-AI
+git pull --ff-only origin main
+Set-Location frontend
+npm ci
+npm run build
+Set-Location ..\backend
+$env:LLM_PROVIDER="mock"
+$env:AUTOMATION_ENABLED="false"
+$env:DRY_RUN="true"
+$env:NVIDIA_MODEL="nvidia/nemotron-3.5-lightning-30b-a3b"
+.\.venv\Scripts\python.exe selective.py
+```
+
+Create a strong unique profile passphrase (16+ characters) and a different temporary dashboard password (12+). Open http://127.0.0.1:18946. No bot token or NVIDIA key is needed.
+
+1. Keep synthetic contact 22. Choose Auto reply, save and start simulation. Try “Could we talk about a Python job?” and check the disclosed simulated reply.
+2. Change the simulator ID to 44 without creating a rule. Send another synthetic question. The attempt counter must stay unchanged.
+3. Return to 22 and simulate an owner reply. The rule changes to Paused. Resume only through an explicit rule change. Stop and restart the program to check saved settings.
+4. Draft only never dispatches. Manual approval allows editing and one confirmation. Auto reply holds advertising, unknown intent, low confidence or model-requested review. Discard a held suggestion or reply personally. Disabled, excluded and paused contacts cannot trigger inference. Rule changes discard pending work and memory. Timers and message high-water marks survive changes.
+5. Select working hours in India time, including overnight ranges. Equal hours close the window. Memory defaults to zero and stores up to three successful exchanges truncated to 90 characters per side. Templates simulate language and classification. Actual style adherence needs model validation.
+
+## Limited live gate
+
+No public deployment. No live authorization is implied. Only after approval for one bounded test, use the existing backend directory and run `.\.venv\Scripts\python.exe selective.py --pilot`. This is an explicit real-provider exception to the ordinary mock defaults. Do not run any other poller. Check the dedicated bot, Secretary Mode and its single selected chat manually. Telegram polling advances queued updates and sets allowed update types. Existing webhooks block startup.
+
+The first run pins the owner and one consenting tester using hidden numeric IDs and saves the dedicated bot and fresh NVIDIA credentials in the encrypted pilot profile. Enter secrets only at local prompts. Confirm which data NVIDIA may receive, including the incoming text, instructions and any enabled memory. Use a non-sensitive test question and memory zero. Choose Auto reply only for that approved chat. Save and explicitly start the pilot. Wait for polling before asking the tester to send one ordinary question. The first eligible message can consume the entire authorization.
+
+The pilot ends after five minutes or 40 polls, with at most one Lightning attempt and one Telegram send attempt. The model is fixed to Lightning, with 256 output tokens. A three-second delay lets observed owner replies cancel pending automatic sends. Telegram acceptance does not prove receipt. Confirm with the tester. Review any uncertain outcome directly in Telegram and clear the lock only after checking. Never retry automatically.
+
+Press Emergency stop, verify Stopped and close with Ctrl+C. Disconnect the bot. Before changing the one-contact limit, separately authorize and document both a live stop test and a live rights-revocation test on the same chat. Use draft-only mode, revoke reply rights during polling and check that access stops before any further inference or delivery. Test stop with no pending send first. No new tester or unattended live operation until both checks pass.
+
+## Reproducing local checks
+
+Run `python -m pytest -q` and `ruff check .` from backend. With the frontend built and Playwright Chromium installed, set PYTHONPATH to the backend directory and run tests/browser.py, tests/rehearsal_browser.py, tests/polling_browser.py and tests/selective_browser.py. Use npm test and npm run build from frontend. Android checks use npm run check and offline Expo export from mobile.

@@ -1,0 +1,696 @@
+"""Encrypted single-process Telegram profile. All mutations run on one event loop."""
+
+import asyncio
+import hashlib
+import json
+import secrets
+import sqlite3
+import time
+from datetime import datetime
+from typing import Literal
+from zoneinfo import ZoneInfo
+
+import httpx
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from fastapi import Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+
+from . import ai, db
+from .polling import UPDATES, Halt, Receiver
+
+LABEL = "AI assistant · "
+
+
+class Rule(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    mode: Literal[
+        "Disabled", "Draft only", "Auto reply", "Manual approval", "Paused"
+    ] = "Disabled"
+    excluded: bool = False
+    instructions: str = Field("", max_length=180)
+    language: Literal[
+        "match", "english", "telugu", "hindi", "hinglish", "romanized_telugu"
+    ] = "match"
+    memory: int = Field(0, ge=0, le=3)
+    hourly: int = Field(3, ge=1, le=20)
+    cooldown: int = Field(60, ge=10, le=3600)
+    start: int = Field(0, ge=0, le=23)
+    end: int = Field(24, ge=1, le=24)
+    weekends: bool = True
+
+
+class Profile:
+    def __init__(self, path, password, initial=None):
+        if len(password) < 16:
+            raise Halt("Use a longer profile passphrase")
+        self.conn = sqlite3.connect(path, timeout=0)
+        self.conn.execute("PRAGMA locking_mode=EXCLUSIVE")
+        self.conn.execute("BEGIN EXCLUSIVE")
+        self.conn.execute(
+            "CREATE TABLE IF NOT EXISTS profile (id INTEGER PRIMARY KEY, salt BLOB, data BLOB)"
+        )
+        row = self.conn.execute("SELECT salt,data FROM profile WHERE id=1").fetchone()
+        self.salt = row[0] if row else secrets.token_bytes(16)
+        self.cipher = AESGCM(
+            hashlib.scrypt(
+                password.encode(),
+                salt=self.salt,
+                n=2**15,
+                r=8,
+                p=1,
+                dklen=32,
+                maxmem=67108864,
+            )
+        )
+        if row:
+            self.data = json.loads(
+                self.cipher.decrypt(row[1][:12], row[1][12:], b"selective-v1")
+            )
+        else:
+            if not initial:
+                raise Halt("Missing profile")
+            self.data = dict(
+                initial,
+                rules={},
+                high={},
+                history={},
+                sent={},
+                offset=None,
+                last=0,
+                connection=None,
+                stop=True,
+                uncertain={},
+                usage={},
+                revision=0,
+            )
+        self.save()
+
+    def save(self):
+        nonce = secrets.token_bytes(12)
+        blob = nonce + self.cipher.encrypt(
+            nonce, json.dumps(self.data).encode(), b"selective-v1"
+        )
+        with self.conn:
+            self.conn.execute(
+                "INSERT OR REPLACE INTO profile VALUES(1,?,?)", (self.salt, blob)
+            )
+
+
+class Start(BaseModel):
+    revision: int
+
+
+class Change(BaseModel):
+    contact: str = Field(pattern=r"^[1-9][0-9]{0,15}$")
+    rule: Rule
+    revision: int
+
+
+class Decision(BaseModel):
+    ticket: str
+    approve: bool
+    text: str = Field("", max_length=700)
+
+
+class Example(BaseModel):
+    contact: str = Field(pattern=r"^[1-9][0-9]{0,15}$")
+    text: str = Field(min_length=1, max_length=600)
+    outgoing: bool = False
+
+
+class Selective(Receiver):
+    def __init__(self, store, transport=None, nim_transport=None, *, live=False):
+        self.store = store
+        s = self.s = store.data
+        if (
+            s["live"] != live
+            or ai.cfg.llm_provider != "mock"
+            or ai.cfg.automation_enabled
+            or not ai.cfg.dry_run
+            or ai.cfg.nvidia_model != ai.LIGHTNING
+            or ai.cfg.nvidia_max_output_tokens != 256
+        ):
+            raise Halt("Unsafe profile or model configuration")
+        self.live = live
+        self.queue = asyncio.Queue(maxsize=50)
+        if not live:
+            transport = transport or httpx.MockTransport(self.simulate)
+            if not isinstance(transport, httpx.MockTransport) or (
+                nim_transport and not isinstance(nim_transport, httpx.MockTransport)
+            ):
+                raise Halt("Offline transport required")
+        super().__init__(s["token"], s["owner"], s["tester"], transport)
+        self.nim = (
+            ai.Nim(
+                ai.cfg.model_copy(
+                    update=dict(
+                        llm_provider="nim", nvidia_api_key=ai.SecretStr(s["key"])
+                    )
+                ),
+                nim_transport,
+            )
+            if live or nim_transport
+            else None
+        )
+        self.connection = s["connection"]
+        self.offset = s["offset"] if time.time() - s["last"] < 6 * 86400 else None
+        self.stopped = True
+        self.status = "Stopped · explicit start required"
+        self.cards = {}
+        self.jobs = set()
+        self.client = None
+        self.seq = max([int(time.time()), *s["high"].values(), s["offset"] or 0])
+        self.attempted = False
+        self.dispatched = False
+        self.deadline = 0
+
+        self.s["stop"] = True
+        self.store.save()
+
+    async def simulate(self, req):
+        method = req.url.path.split("/")[-1]
+        data = json.loads(req.content)
+        if method == "getUpdates":
+            try:
+                result = [await asyncio.wait_for(self.queue.get(), 2)]
+            except TimeoutError:
+                result = []
+        elif method == "getMe":
+            result = dict(
+                id=self.bot_id,
+                is_bot=True,
+                username="LokeshSocialPilotBot",
+                can_connect_to_business=True,
+            )
+        elif method == "getWebhookInfo":
+            result = {"url": ""}
+        elif method == "getBusinessConnection":
+            result = dict(
+                id="local",
+                user=dict(id=self.owner),
+                is_enabled=True,
+                rights=dict(can_reply=True),
+            )
+        elif method == "sendMessage":
+            result = dict(
+                message_id=1,
+                chat=dict(id=data["chat_id"]),
+                business_connection_id="local",
+                text=data["text"],
+            )
+        else:
+            raise Halt("Unexpected method")
+        return httpx.Response(200, json=dict(ok=True, result=result))
+
+    def stop(self, reason="Stopped"):
+        super().stop(reason)
+        self.cards.clear()
+        self.s["stop"] = True
+        self.s["revision"] += 1
+        self.store.save()
+        for task in self.jobs.copy():
+            if task != asyncio.current_task():
+                task.cancel()
+
+    def rule(self, k):
+        if self.live and k != str(self.sender):
+            return None
+        return Rule(**self.s["rules"][k]) if k in self.s["rules"] else None
+
+    def configure(self, change):
+        k = change.contact
+        if change.revision != self.s["revision"]:
+            raise HTTPException(409)
+        if (
+            int(k) in (self.owner, self.bot_id)
+            or int(k) >= 2**52
+            or (self.live and k != str(self.sender))
+            or (len(self.s["rules"]) >= 100 and k not in self.s["rules"])
+        ):
+            raise HTTPException(403)
+        self.cards.pop(k, None)
+        self.s["history"].pop(k, None)
+        self.s["rules"][k] = change.rule.model_dump()
+        self.s["revision"] += 1
+        self.store.save()
+
+    def eligible(self, k, card):
+        r = self.rule(k)
+        now = time.time()
+        if (
+            not r
+            or r.excluded
+            or r.mode in ("Disabled", "Paused")
+            or self.stopped
+            or self.s["stop"]
+            or not self.client
+            or k in self.s["uncertain"]
+            or self.cards.get(k) is not card
+            or now >= self.deadline
+            or not 0 <= now - card["date"] < 300
+        ):
+            return False
+        dt = datetime.fromtimestamp(now, ZoneInfo("Asia/Kolkata"))
+        if not r.weekends and dt.weekday() > 4:
+            return False
+        if not (
+            r.start <= dt.hour < r.end
+            if r.start <= r.end
+            else dt.hour >= r.start or dt.hour < r.end
+        ):
+            return False
+        recent = [t for t in self.s["sent"].get(k, []) if now - t < 3600]
+        return len(recent) < r.hourly and (not recent or now - recent[-1] >= r.cooldown)
+
+    def incoming(self, u):
+        change = u.get("business_connection")
+        if change:
+            if change["user"]["id"] != self.owner:
+                return
+            if (
+                not change.get("is_enabled")
+                or not (change.get("rights") or {}).get("can_reply")
+                or (self.connection and self.connection != change["id"])
+            ):
+                raise Halt("Connection revoked or replaced")
+            self.connection = change["id"]
+            return
+        kind = next((name for name in UPDATES[1:] if name in u), None)
+        if not kind:
+            return
+        m = u[kind]
+        chat = m["chat"]
+        k = str(chat.get("id"))
+        r = self.rule(k)
+        if (
+            not r
+            or r.excluded
+            or r.mode in ("Disabled", "Paused")
+            or chat.get("type") != "private"
+        ):
+            return
+        cid = m.get("business_connection_id")
+        if not cid or (self.connection and cid != self.connection):
+            raise Halt("Unexpected business connection")
+        if kind == "deleted_business_messages":
+            self.cards.pop(k, None)
+            self.s["history"].pop(k, None)
+            self.s["high"][k] = max([self.s["high"].get(k, 0), *m["message_ids"]])
+            return
+        sender = m.get("from") or {}
+        if (
+            m.get("sender_business_bot")
+            or sender.get("is_bot") is not False
+            or m.get("via_bot")
+        ):
+            return
+        mid = m["message_id"]
+        if kind == "edited_business_message":
+            self.cards.pop(k, None)
+            self.s["history"].pop(k, None)
+            self.s["high"][k] = max(mid, self.s["high"].get(k, 0))
+            return
+        if mid <= self.s["high"].get(k, 0):
+            return
+        if sender.get("id") == self.owner:
+            self.s["high"][k] = mid
+            self.configure(
+                Change(
+                    contact=k,
+                    rule=r.model_copy(update={"mode": "Paused"}),
+                    revision=self.s["revision"],
+                )
+            )
+            return
+        if sender.get("id") != int(k):
+            return
+        self.s["high"][k] = mid
+        self.cards.pop(k, None)
+        text = m.get("text", "").strip()
+        if (
+            not text
+            or len(text) > 600
+            or text.startswith((LABEL, "/"))
+            or m.get("forward_origin")
+            or not self.safe(text)
+            or m["date"] < self.started
+        ):
+            return
+        self.connection = cid
+        card = dict(
+            text=text,
+            date=m["date"],
+            mid=mid,
+            ticket=secrets.token_urlsafe(),
+            state="queued",
+            reply="",
+        )
+        self.cards[k] = card
+        if not self.eligible(k, card):
+            self.cards.pop(k)
+            return
+        return k, card
+
+    async def batch(self):
+        args = dict(timeout=15, limit=50, allowed_updates=list(UPDATES))
+        if self.offset is not None:
+            args["offset"] = self.offset
+        updates = await self.call(self.client, "getUpdates", **args)
+        todo = []
+        for u in updates:
+            uid = u["update_id"]
+            if self.offset is not None and uid < self.offset:
+                continue
+            item = self.incoming(u)
+            if item:
+                todo.append(item)
+            self.offset = uid + 1
+            self.s.update(offset=self.offset, last=time.time())
+        if updates:
+            self.store.save()
+        if self.connection:
+            await self.check(self.client, self.connection)
+            self.s["connection"] = self.connection
+            if updates:
+                self.store.save()
+        for k, card in todo:
+            if self.eligible(k, card):
+                if len(self.jobs) >= 8:
+                    card["state"] = "busy · skipped"
+                    continue
+                job = asyncio.create_task(self.process(k, card))
+                self.jobs.add(job)
+                job.add_done_callback(self.jobs.discard)
+
+    async def run(self):
+        try:
+            async with self.transport or httpx.AsyncHTTPTransport(
+                trust_env=False, retries=0
+            ) as client:
+                self.client = client
+                await self.preflight(client)
+                if self.connection:
+                    await self.check(client, self.connection)
+                self.status = (
+                    "Polling · one-contact live pilot"
+                    if self.live
+                    else "Polling · simulation only"
+                )
+                self.deadline = time.time() + 300 if self.live else float("inf")
+                async with asyncio.timeout(300 if self.live else None):
+                    polls = 0
+                    while not self.stopped:
+                        if self.live and polls >= 40:
+                            self.stop("Pilot poll limit reached")
+                            return
+                        polls += 1
+                        await self.batch()
+        except TimeoutError:
+            self.stop("Pilot expired")
+        except Halt as e:
+            self.stop(str(e))
+        except Exception:
+            self.stop("Polling failed · stopped")
+        finally:
+            self.client = None
+            if not self.stopped:
+                self.stop()
+            await asyncio.gather(*self.jobs, return_exceptions=True)
+
+    async def usage(self):
+        day = db.today()
+        if not self.live:
+            return self.s["usage"].get(day, dict(attempts=0, tokens=0))
+        async with db.engine.begin() as c:
+            await c.run_sync(db.usage.create, checkfirst=True)
+            row = (
+                await c.execute(db.usage.select().where(db.usage.c.id == day))
+            ).first()
+            return (
+                dict(attempts=row.attempts, tokens=row.tokens)
+                if row
+                else dict(attempts=0, tokens=0)
+            )
+
+    async def process(self, k, card):
+        try:
+            r = self.rule(k)
+            await self.check(self.client, self.connection)
+            if not self.eligible(k, card):
+                return
+            day = db.today()
+            limit = ai.cfg.nvidia_daily_request_limit
+
+            async def reserve():
+                if not self.eligible(k, card) or (self.live and self.attempted):
+                    return False
+                if self.live:
+                    self.attempted = True
+                    await self.usage()
+                    return (
+                        self.eligible(k, card)
+                        and await db.count(day, limit)
+                        and self.eligible(k, card)
+                    )
+                usage = self.s["usage"].setdefault(day, dict(attempts=0, tokens=0))
+                if usage["attempts"] >= limit:
+                    return False
+                usage["attempts"] += 1
+                self.store.save()
+                return True
+
+            card["state"] = "generating"
+            text = card["text"]
+            if not self.safe(text) or (
+                r.instructions and not self.safe(r.instructions)
+            ):
+                card["state"] = "blocked"
+                return
+            if self.nim:
+                payload = dict(
+                    message=text,
+                    instructions=r.instructions,
+                    language=r.language,
+                    history=self.s["history"].get(k, []) if r.memory else [],
+                )
+                if len(json.dumps(payload, ensure_ascii=False)) > ai.cfg.input_limit:
+                    raise ai.Unavailable
+                out, tokens = await self.nim.infer(
+                    payload, reserve, single=True, ordinary=True
+                )
+                if self.live:
+                    await db.count(day, limit, tokens)
+                else:
+                    self.s["usage"][day]["tokens"] += tokens
+            else:
+                if not await reserve():
+                    raise ai.Unavailable
+                out = ai.mock(text, ai.classify(text), r.language)
+            if not self.eligible(k, card):
+                return
+            card.update(intent=out.intent, language=out.language)
+            if (
+                out.suggested_action != "draft"
+                or out.risk_level != "low"
+                or out.intent in ("spam", "suspicious")
+                or not self.safe(out.reply)
+            ):
+                card["state"] = "blocked"
+                return
+            card.update(reply=LABEL + out.reply.strip(), state=r.mode)
+            if r.mode == "Auto reply":
+                if (
+                    (self.nim and out.requires_approval)
+                    or out.intent in ("advertising", "unknown")
+                    or ai.classify(text) == "advertising"
+                    or out.confidence < 0.5
+                ):
+                    card["state"] = "review required"
+                else:
+                    if self.live:
+                        card["state"] = "waiting for takeover"
+                        await asyncio.sleep(3)
+                    await self.send(k, card)
+        except Halt:
+            self.stop("Permission refresh failed")
+        except Exception:
+            card["state"] = "blocked · no retry"
+
+    def safe(self, text):
+        return (
+            bool(text.strip())
+            and len(text) <= 700
+            and ai.classify(text) not in ("spam", "suspicious")
+            and not any(x in text for x in [self.s["token"], self.s["key"]])
+        )
+
+    async def send(self, k, card):
+        if not self.eligible(k, card) or self.rule(k).mode not in (
+            "Manual approval",
+            "Auto reply",
+        ):
+            return
+        card["state"] = "checking"
+        await self.check(self.client, self.connection)
+        if not self.eligible(k, card) or (self.live and self.dispatched):
+            return
+        self.dispatched = True
+        s = self.s
+        s["uncertain"][k] = card["mid"]
+        s["sent"][k] = (s["sent"].get(k, []) + [time.time()])[-20:]
+        self.store.save()
+        card["state"] = "uncertain · never retry"
+        try:
+            result = await self._post(
+                self.client,
+                "sendMessage",
+                dict(
+                    chat_id=int(k),
+                    business_connection_id=self.connection,
+                    text=card["reply"],
+                    reply_parameters=dict(
+                        message_id=card["mid"], allow_sending_without_reply=False
+                    ),
+                    link_preview_options=dict(is_disabled=True),
+                ),
+            )
+            if (
+                result["chat"]["id"] != int(k)
+                or result["business_connection_id"] != self.connection
+                or result["text"] != card["reply"]
+                or result["message_id"] <= 0
+            ):
+                return
+        except Exception:
+            return
+        del s["uncertain"][k]
+        if self.cards.get(k) is card and not self.stopped:
+            card["state"] = "accepted" if self.live else "simulated"
+            depth = self.rule(k).memory
+            if depth:
+                s["history"][k] = (
+                    s["history"].get(k, []) + [[card["text"][:90], card["reply"][:90]]]
+                )[-depth:]
+        self.store.save()
+
+    async def snapshot(self):
+        return dict(
+            receiver=self.status,
+            selective=dict(
+                live=self.live,
+                stopped=self.stopped,
+                revision=self.s["revision"],
+                rules=self.s["rules"],
+                usage=await self.usage(),
+                limit=ai.cfg.nvidia_daily_request_limit,
+                uncertain=list(self.s["uncertain"]),
+                cards={
+                    k: v
+                    for k, v in self.cards.items()
+                    if 0 <= time.time() - v["date"] < 300
+                },
+                tester=str(self.sender),
+            ),
+            contacts=[],
+            events=[],
+            usage=[],
+            rules=dict(stop=self.stopped, timezone="Asia/Kolkata"),
+        )
+
+    def routes(self, app, owner):
+        from fastapi import APIRouter
+
+        api = APIRouter(prefix="/api/v1/selective", dependencies=[Depends(owner)])
+
+        @api.post("/rule")
+        async def rule(change: Change):
+            if (
+                self.live
+                and not self.stopped
+                and not (
+                    change.rule.excluded or change.rule.mode in ("Paused", "Disabled")
+                )
+            ):
+                raise HTTPException(409)
+            self.configure(change)
+
+        @api.post("/start")
+        async def start(data: Start):
+            if data.revision != self.s["revision"]:
+                raise HTTPException(409)
+            if (
+                not self.stopped
+                or (self.task and (self.live or not self.task.done()))
+                or self.s["uncertain"]
+            ):
+                raise HTTPException(409)
+            if self.live:
+                r = self.rule(str(self.sender))
+                if not r or r.excluded or r.mode in ("Disabled", "Paused"):
+                    raise HTTPException(403)
+            self.queue = asyncio.Queue(maxsize=50)
+            self.started = None
+            self.stopped = self.s["stop"] = False
+            self.status = "Checking connection"
+            self.store.save()
+            self.task = asyncio.create_task(self.run())
+
+        @api.post("/example")
+        async def example(data: Example):
+            if self.live or self.stopped or not self.started or self.queue.full():
+                raise HTTPException(409)
+            self.seq += 1
+            uid = int(data.contact)
+            self.queue.put_nowait(
+                dict(
+                    update_id=self.seq,
+                    business_message={
+                        "chat": dict(id=uid, type="private"),
+                        "from": dict(
+                            id=self.owner if data.outgoing else uid, is_bot=False
+                        ),
+                        "message_id": self.seq,
+                        "business_connection_id": "local",
+                        "date": int(time.time()),
+                        "text": data.text,
+                    },
+                )
+            )
+
+        @api.post("/decision")
+        async def decide(data: Decision):
+            for k, card in self.cards.items():
+                if card["ticket"] != data.ticket:
+                    continue
+                if card["state"] not in (
+                    "Manual approval",
+                    "Draft only",
+                    "review required",
+                ) or not self.eligible(k, card):
+                    break
+                if not data.approve:
+                    self.cards.pop(k)
+                    return
+                if card["state"] != "Manual approval" or not self.safe(data.text):
+                    raise HTTPException(403)
+                card.update(
+                    reply=LABEL + data.text.strip(), ticket=secrets.token_urlsafe()
+                )
+                try:
+                    if self.live:
+                        card["state"] = "waiting for takeover"
+                        await asyncio.sleep(3)
+                    await self.send(k, card)
+                except Halt:
+                    self.stop("Permission check failed")
+                return
+            raise HTTPException(409)
+
+        @api.post("/resolve/{k}")
+        async def resolve(k: str):
+            if not self.stopped or k not in self.s["uncertain"] or self.jobs:
+                raise HTTPException(409)
+            del self.s["uncertain"][k]
+            self.store.save()
+
+        app.include_router(api)

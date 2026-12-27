@@ -1,0 +1,95 @@
+"""Loopback-only selective Telegram runner. No remote requests by default."""
+
+import argparse
+import logging
+import secrets
+import sys
+from pathlib import Path
+
+import uvicorn
+
+from app.polling import Halt
+from app.selective import Profile, Selective
+from receive import dashboard, hidden
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--pilot",
+        action="store_true",
+        help="Real Telegram and NVIDIA, one inference and one reply maximum",
+    )
+    args = parser.parse_args()
+    if not sys.stdin.isatty() or not sys.stderr.isatty():
+        raise Halt("Use a private terminal")
+    if not Path("../frontend/dist/index.html").is_file():
+        raise Halt("Build the dashboard first and run from backend")
+    logging.disable(logging.CRITICAL)
+    root = Path.home() / ".socialpilot"
+    root.mkdir(mode=0o700, exist_ok=True)
+    path = root / ("pilot.db" if args.pilot else "simulation.db")
+    if args.pilot:
+        print(
+            "One consenting private chat only. Polling acknowledges updates. One ordinary message and optional history may go to NVIDIA. Auto reply can send one REAL disclosed reply within five minutes."
+        )
+        if (
+            input("After authorization type APPROVE ONE AUTO PILOT: ")
+            != "APPROVE ONE AUTO PILOT"
+        ):
+            return
+    secret = hidden("Private profile passphrase (16+ characters, reuse to unlock): ")
+    initial = None
+    if not path.exists():
+        if secret != hidden("Repeat new profile passphrase: "):
+            raise Halt("Passphrase mismatch")
+        if args.pilot:
+            initial = dict(
+                live=True,
+                owner=int(hidden("Owner ID: ")),
+                tester=int(hidden("Single consenting tester ID: ")),
+                token=hidden("Bot token: "),
+                key=hidden("Fresh dedicated NVIDIA key: "),
+            )
+            if (
+                len(initial["key"]) < 20
+                or not initial["key"].isascii()
+                or not initial["key"].isprintable()
+            ):
+                raise Halt("Invalid key")
+        else:
+            initial = dict(
+                live=False,
+                owner=11,
+                tester=22,
+                token="123:" + secrets.token_urlsafe(),
+                key=secrets.token_urlsafe(),
+            )
+    store = Profile(path, secret, initial)
+    try:
+        receiver = Selective(store, live=args.pilot)
+        password = hidden("Temporary dashboard password (12+ characters): ")
+        if len(password) < 12 or password == secret:
+            raise Halt("Use a separate password")
+        print("Open http://127.0.0.1:18946 · initially stopped · Ctrl+C closes")
+        uvicorn.run(
+            dashboard(receiver, password),
+            host="127.0.0.1",
+            port=18946,
+            access_log=False,
+            log_config=None,
+            proxy_headers=False,
+        )
+    finally:
+        store.conn.close()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Halt as exc:
+        raise SystemExit(str(exc)) from None
+    except (Exception, KeyboardInterrupt):
+        raise SystemExit(
+            "Closed. Check profile passphrase, inputs and other running instances."
+        ) from None
