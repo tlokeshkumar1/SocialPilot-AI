@@ -13,6 +13,27 @@ SCRIPTS = {
 }
 MEAL = r"(?:(?:annam|lunch|dinner) )?th?in{1,2}(?:a+v(?:a+|u)|a+ra+)(?: (?:andh?aru|meeru|ra|bro|andi))?"
 ACTIVITY = r"(?:e+m+i?|yem)\s*che+s(?:th|t)u+n+a+v+u*(?: (?:ra|bro|andi))?"
+HINDI_MEAL = r"(?:(?:bhai|tumne|aapne|kya) )*(?:khana|khaana|lunch|dinner) (?:khaaya|khaya|khayi|khaye|khai|kaiye|khaye ho|kha liya)(?: (?:hai|ho|kya|bhai|yaar|bro))*"
+OTHER_MEAL = r"(?:తిన్నావా|తిన్నారా)(?: రా)?|खाना खाया(?: क्या)?|(?:what )?(?:did you eat|have you eaten)(?: yet| today)?"
+
+
+def meal_reading(text):
+    s = clean(text)
+    if (
+        re.fullmatch(MEAL, s)
+        or re.fullmatch(OTHER_MEAL, s)
+        or re.fullmatch(HINDI_MEAL, s)
+    ):
+        if s.startswith("what "):
+            return "What did you eat?"
+        if "kya kh" in s:
+            return "Have you eaten, or what did you eat?"
+        if re.search(r"andh?aru", s):
+            return "Has everyone eaten?"
+        return "Have you eaten?"
+    return ""
+
+
 HINDI_ACTIVITY = r"(?:(?:bhatha|bhai|bhaiya|yaar|bro) )?kya kh?ar (?:rahe|rhe|rahi|rhi) ho(?: (?:bhai|yaar|bro))?"
 INVITE = r"\b(?:vel[dt]h?a+ma+|podh?a+ma+|vasta+va+|vastha+va+|chaloge|chalein|shall we|want to join|let's go)\b"
 LOCATION = r"\b(?:kahaa?n?|kidhar|ekkada|where are you|where r u)\b"
@@ -42,7 +63,7 @@ def detect(text):
         return "hindi"
     if re.fullmatch(MEAL, s) or re.fullmatch(ACTIVITY, s):
         return "romanized_telugu"
-    if re.fullmatch(HINDI_ACTIVITY, s):
+    if re.fullmatch(HINDI_MEAL, s) or re.fullmatch(HINDI_ACTIVITY, s):
         return "hinglish"
     for pattern, lang in ((TE, "romanized_telugu"), (HI, "hinglish"), (EN, "english")):
         if re.search(pattern, s):
@@ -76,7 +97,7 @@ def topic(text):
         return "invitation"
     if re.search(LOCATION, s):
         return "location"
-    if re.fullmatch(MEAL, s):
+    if meal_reading(s):
         return "meal"
     if re.fullmatch(ACTIVITY, s) or re.fullmatch(HINDI_ACTIVITY, s):
         return "activity"
@@ -88,7 +109,7 @@ def prompt(data):
     kind = topic(data["message"])
     hint = {
         "greeting": "Return a short friendly greeting. No status update or follow-up question.",
-        "meal": "They ask whether someone has eaten. Preserve singular or plural. Only answer yes or no if owner_facts supplies it.",
+        "meal": f"{meal_reading(data['message'])} Answer in first person using only owner_facts. Preserve negation, food, number and past or present perfect tense. No future plans, follow-up question, translation or gloss. For Romanized Telugu, thinnanu means I ate and inka thinaledu means I haven't eaten yet.",
         "activity": "They ask what you are doing. Use owner_facts if supplied. Otherwise the only known activity is replying to this chat.",
         "location": "They ask where you are. Never guess a location. Use an explicitly shareable location from owner_facts or politely keep it private.",
         "invitation": "Acknowledge the specific proposed plan. Leave attendance unconfirmed. Do not accept or promise.",
@@ -116,6 +137,14 @@ def commitment(reply):
 def issue(data, out):
     text = data["message"]
     reply = clean(out.reply)
+    if meal_reading(text) and (
+        re.search(
+            r"[()（）?？]|\b(?:khayenge|khaenge|will eat|thintanu)\b|తింటాను|खाएंगे",
+            out.reply,
+            re.I,
+        )
+    ):
+        return "Expected a direct meal answer without a translation or future plan"
     if commitment(reply):
         return "Possible commitment or personal claim"
     if not reply or not any(c.isalpha() for c in reply):

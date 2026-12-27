@@ -230,3 +230,24 @@ async def test_owner_facts_are_explicit_and_not_retained(lab):
     )
     await c.post("playground/confirm", json=await prepare(c))
     assert "owner_facts" not in calls[1]
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Thinava ra?",
+        "thinava bro",
+        "kya khana kaiye hai bhai",
+        "Khana khaya?",
+        "తిన్నావా",
+        "Have you eaten yet?",
+    ],
+)
+async def test_missing_meal_fact(lab, message):
+    c, runner, calls, _, _ = lab
+    await prepare(c)
+    result = (
+        await c.post("playground/prepare", json=dict(message=message, owner_facts="  "))
+    ).json()
+    assert "eaten" in result["needs_fact"]
+    assert runner.pending is None and not calls and runner.simulated == 0

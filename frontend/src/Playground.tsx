@@ -8,6 +8,7 @@ export type Lab = {
   limit: number;
 };
 type Review = {
+  reading?: string;
   target: string;
   topic: string;
   ticket: string;
@@ -50,16 +51,20 @@ export function Playground({
     notice("");
     try {
       if (!preview) {
-        review(
-          await request("playground/prepare", {
-            message,
-            previous,
-            owner_facts: facts,
-            instructions,
-            language,
-          }),
-        );
+        const proposal = await request("playground/prepare", {
+          message,
+          previous,
+          owner_facts: facts,
+          instructions,
+          language,
+        });
         show(undefined);
+        if (proposal.needs_fact) {
+          notice(proposal.needs_fact);
+          document.getElementById("reply-facts")?.focus();
+          return;
+        }
+        review(proposal);
       } else {
         const r = await request("playground/confirm", {
           ticket: preview.ticket,
@@ -141,6 +146,7 @@ export function Playground({
           <h2>
             {lab.live ? "Review one NVIDIA request" : "Review local simulation"}
           </h2>
+          {preview.reading && <p>Likely meaning · {preview.reading}</p>}
           <p>Language guide · {preview.target}</p>
           <p>Topic hint · {preview.topic}</p>
           {Object.entries(preview.payload).map(
@@ -221,6 +227,7 @@ export function Playground({
             <label>
               Facts for this reply only
               <textarea
+                id="reply-facts"
                 maxLength={180}
                 value={facts}
                 onChange={(e) => setFacts(e.target.value)}

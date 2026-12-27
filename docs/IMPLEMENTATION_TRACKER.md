@@ -176,3 +176,9 @@ Each row gives the tested scope, source paths, dependencies and the next accepta
 - Mobile type check and offline Android export passed. Native runtime, actual provider calls, real inference, production traffic, cloud costs and containers were outside this verification.
 - For next session start from this archive, run README checks and keep new migrations separate. First address durable event handling and provider permission refresh. Require zero unauthorized requests, no lost exclusions and no automatic sends under restart and concurrent changes.
 - Clean Python virtual environment from requirements.txt, same 44 tests passed with no warnings.
+
+### 2026-12-27 · Stages 4–6 · OFFLINE_VERIFIED
+
+The NVIDIA playground checks recognized meal questions before issuing a confirmation ticket. It shows the likely meaning and asks for a one-turn fact when missing. Added Hinglish, native-script and English forms alongside Romanized Telugu. Future plans, glosses and follow-up questions on this path require review. Matching is heuristic and does not verify factual consistency.
+
+216 backend tests passed. Frontend build, unit test, offline Chromium and mocked meal review passed. Live language quality remains unverified. No Telegram delivery or NVIDIA request.

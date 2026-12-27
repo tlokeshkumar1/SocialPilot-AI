@@ -21,7 +21,7 @@ from app.selective import simulate_reply
             "english",
             "recruitment",
         ),
-        ("తిన్నారా?", "telugu", "general"),
+        ("తిన్నారా?", "telugu", "meal"),
         ("कैसे हो?", "hindi", "general"),
     ],
 )
