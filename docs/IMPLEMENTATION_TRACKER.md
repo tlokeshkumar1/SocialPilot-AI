@@ -17,6 +17,12 @@ Current status supersedes historical entries below. Live results refer only to t
 | 11 | WhatsApp integration | BLOCKED | Eligibility and access outstanding |
 | 12 | Live deployment | BLOCKED | No hosting or public activation authorized |
 
+## Greeting pilot · Stages 5, 6 and 8 · OFFLINE_VERIFIED
+
+Owner screenshots show live receipt and review of Hello. No automatic delivery confirmed. A per-contact option now allows plain greeting exchanges only when all other checks pass. It defaults off. The dashboard distinguishes saved mode, inference limit and review reasons. See [pilot guidance](SELECTIVE.md#when-hello-is-held).
+
+Six greeting cases and 235 other backend tests passed separately. Ruff, build, Vitest and selective browser simulation passed. Fresh live authorization and delivery verification remain pending.
+
 ## One-contact automatic pilot · Stages 5 and 8 · OFFLINE_VERIFIED
 
 Owner reports satisfactory playground replies. This is qualitative feedback. The pilot uses independent delivery checks and holds casual personal replies.

@@ -32,9 +32,15 @@ Create a strong unique profile passphrase (16+ characters) and a different tempo
 
 From backend, run `python -m pytest -q tests/test_selective.py -k during_takeover`. This uses temporary profiles and mock transports. It exercises the pilot's three-second delay, including stop, loss of reply rights, owner takeover, exclusion and expiry. The uninterrupted case must send exactly one AI-labeled mock reply.
 
-For an explicitly approved live run, use a consenting tester and a synthetic question such as “Could we discuss a Python developer vacancy?” Keep memory at zero. The tester should wait until polling starts. The model may require review, even for this question. Do not force delivery or retry a held draft. Personal check-ins and casual messages are deliberately held. The playground's fictional samples are never used here.
+For an explicitly approved live run, use a consenting tester and a synthetic question such as “Could we discuss a Python developer vacancy?” Keep memory at zero. The tester should wait until polling starts. The model may require review, even for this question. Do not force delivery or retry a held draft. Personal check-ins and casual messages are held by default. The optional greeting exception is described below. The playground's fictional samples are never used here.
 
 Record only the outcome, attempt counts, disclosure and tester confirmation. Stop and disconnect after the run. Do not record IDs, tokens or private messages in the tracker.
+
+## When Hello is held
+
+A held draft uses the pilot's single inference. The daily NVIDIA counter is separate. A later message cannot get a second draft, and changing modes cannot release the held one. Check Telegram directly if a send is uncertain. Stop, close the process and obtain separate approval before another run.
+
+For a newly approved run, configure the pinned tester while stopped. Choose Auto reply, enable **Allow simple greetings in Auto reply** and save. The exception defaults off. Both the input and generated text must be greetings alone. For example, an offer of help appended to a greeting still needs review. The model must classify the draft as casual and low risk without requesting approval. The original permission, timing, disclosure and takeover checks still apply. If a full draft needs manual approval, select Manual approval before starting a separate run.
 
 ## Limited live gate
 

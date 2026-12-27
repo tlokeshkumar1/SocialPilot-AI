@@ -106,6 +106,7 @@ class Rule(BaseModel):
         "Disabled", "Draft only", "Auto reply", "Manual approval", "Paused"
     ] = "Disabled"
     excluded: bool = False
+    simple_greetings: bool = False
     instructions: str = Field("", max_length=180)
     language: Literal[
         "match", "english", "telugu", "hindi", "hinglish", "romanized_telugu"
@@ -555,6 +556,9 @@ class Selective(Receiver):
                 self.store.save()
                 return True
 
+            if self.live and self.attempted:
+                card["state"] = "Pilot inference limit reached"
+                return
             card["state"] = "generating"
             text = card["text"]
             if not self.safe(text) or (
@@ -600,23 +604,34 @@ class Selective(Receiver):
                     return
             card.update(reply=LABEL + out.reply.strip(), state=r.mode)
             if r.mode == "Auto reply":
-                if (
-                    (
-                        self.nim
-                        and (
-                            out.requires_approval
-                            or out.intent == "casual"
-                            or conversation.topic(text)
-                            in (
-                                "family",
-                                "location",
-                                "invitation",
-                                "meal",
-                                "activity",
-                                "greeting",
+                hold = ""
+                if self.nim:
+                    topic = conversation.topic(text)
+                    if out.requires_approval:
+                        hold = "The model requested human approval"
+                    elif topic == "greeting" or out.intent == "casual":
+                        if not r.simple_greetings:
+                            hold = "Casual replies are held. Simple greetings are off"
+                        elif not (
+                            out.intent == "casual"
+                            and all(
+                                re.fullmatch(
+                                    conversation.GREETING, conversation.clean(t)
+                                )
+                                for t in (text, out.reply)
                             )
-                        )
-                    )
+                        ):
+                            hold = "Only a simple greeting in both directions can be sent automatically"
+                    elif topic in (
+                        "family",
+                        "location",
+                        "invitation",
+                        "meal",
+                        "activity",
+                    ):
+                        hold = "Personal messages require review"
+                if (
+                    hold
                     or out.intent
                     in (
                         "advertising",
@@ -629,6 +644,8 @@ class Selective(Receiver):
                     or out.confidence < 0.5
                 ):
                     card["state"] = "review required"
+                    if hold:
+                        card["reason"] = hold
                 else:
                     if self.live:
                         card["state"] = "waiting for takeover"
@@ -701,6 +718,7 @@ class Selective(Receiver):
             receiver=self.status,
             selective=dict(
                 live=self.live,
+                attempted=self.attempted,
                 stopped=self.stopped,
                 revision=self.s["revision"],
                 rules=self.s["rules"],

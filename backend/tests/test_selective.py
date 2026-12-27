@@ -84,6 +84,7 @@ class Lab(Fixture):
             return httpx.Response(429)
         out = ai.mock(user["message"], ai.classify(user["message"])).model_dump()
         out["requires_approval"] = self.error == "review"
+        out.update(getattr(self, "draft_override", {}))
         if self.error == "unsafe":
             out["reply"] = "send money"
         if self.error == "commit":
@@ -459,6 +460,49 @@ async def test_pilot_during_takeover_window(tmp_path, monkeypatch, action):
             assert f.rx.stopped and f.rx.s["stop"]
         if action == "takeover":
             assert f.rx.rule("22").mode == "Paused"
+    finally:
+        f.profile.conn.close()
+        await engine.dispose()
+
+
+@pytest.mark.parametrize(
+    "enabled,message,reply,approval,send",
+    [
+        (False, "Hello", "Hi!", False, False),
+        (True, "Hello", "Hi!", False, True),
+        (True, "Hello", "Hello! How can I help you today?", False, False),
+        (True, "Hello", "Hi!", True, False),
+        (True, "How are you?", "Hi!", False, False),
+        (True, "thinava", "Hi!", False, False),
+    ],
+)
+async def test_pilot_simple_greetings(
+    tmp_path, monkeypatch, enabled, message, reply, approval, send
+):
+    engine = create_async_engine("sqlite+aiosqlite:///" + str(tmp_path / "usage"))
+    monkeypatch.setattr(db, "engine", engine)
+    f = Lab(tmp_path / "profile", True)
+    try:
+        f.set(simple_greetings=enabled)
+        f.draft_override = dict(
+            intent="casual",
+            reply=reply,
+            language="english",
+            confidence=0.95,
+            requires_approval=approval,
+            risk_level="low",
+            suggested_action="draft",
+        )
+        await f.batch(f.msg(text=message))
+        assert len(f.inputs) == 1
+        assert len(f.sent) == int(send), f.rx.cards
+        if send:
+            assert f.sent[0]["text"] == LABEL + reply
+        else:
+            assert f.rx.cards["22"]["state"] == "review required"
+            await f.batch(f.msg(2, mid=6, text="Hello"))
+            assert len(f.inputs) == 1 and not f.sent
+            assert f.rx.cards["22"]["state"] == "Pilot inference limit reached"
     finally:
         f.profile.conn.close()
         await engine.dispose()

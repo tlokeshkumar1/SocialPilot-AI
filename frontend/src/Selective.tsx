@@ -2,6 +2,7 @@ import { useState } from "react";
 const defaults = {
   mode: "Disabled",
   excluded: false,
+  simple_greetings: false,
   instructions: "",
   language: "match",
   memory: 0,
@@ -14,6 +15,7 @@ const defaults = {
 type Rule = typeof defaults;
 export type Profile = {
   stopped: boolean;
+  attempted: boolean;
   tester: string;
   revision: number;
   live: boolean;
@@ -58,7 +60,9 @@ export function Selective({
         show("Rule saved. Previous memory cleared.");
     } catch {
       show(
-        "Action unconfirmed. Refresh the status before continuing. Never retry an uncertain send.",
+        path === "selective/rule"
+          ? "Rule change unconfirmed. Check the saved rule before starting a pilot."
+          : "Action unconfirmed. Refresh the status before continuing. Never retry an uncertain send.",
       );
     }
   }
@@ -90,6 +94,13 @@ export function Selective({
           {p.limit} attempts · {p.usage.tokens} tokens · UTC
         </p>
         <p>
+          {p.live && (
+            <strong>
+              {p.attempted
+                ? "One NVIDIA attempt used. Further messages cannot generate replies in this session. "
+                : "One NVIDIA attempt per pilot, including held drafts. "}
+            </strong>
+          )}
           Unknown contacts are blocked. Owner replies pause the contact. All
           replies include an AI label.
         </p>
@@ -133,6 +144,13 @@ export function Selective({
       <div className="panes">
         <article>
           <h2>Contact rules</h2>
+          {p.live && !p.stopped && (
+            <p>
+              Saved mode · {r.mode}. During polling you can only pause, disable
+              or exclude. Stop before changing modes. Held drafts cannot be
+              approved retroactively.
+            </p>
+          )}
           {!p.live && (
             <label>
               Simulated user ID
@@ -154,6 +172,15 @@ export function Selective({
             onSubmit={(e) => {
               e.preventDefault();
               const form = new FormData(e.currentTarget);
+              if (
+                p.live &&
+                !p.stopped &&
+                !form.has("excluded") &&
+                !["Paused", "Disabled"].includes(String(form.get("mode")))
+              ) {
+                show("Stop the pilot before editing this rule.");
+                return;
+              }
               const rule = Object.fromEntries(
                 Object.entries(defaults).map(([key, val]) => [
                   key,
@@ -161,7 +188,7 @@ export function Selective({
                     ? Number(form.get(key))
                     : typeof val === "boolean"
                       ? form.has(key)
-                      : form.get(key),
+                      : (form.get(key) ?? r[key as keyof Rule]),
                 ]),
               );
               void run("selective/rule", {
@@ -181,7 +208,16 @@ export function Selective({
                   "Manual approval",
                   "Paused",
                 ].map((m) => (
-                  <option key={m}>{m}</option>
+                  <option
+                    key={m}
+                    disabled={
+                      p.live &&
+                      !p.stopped &&
+                      !["Disabled", "Paused"].includes(m)
+                    }
+                  >
+                    {m}
+                  </option>
                 ))}
               </select>
             </label>
@@ -192,6 +228,14 @@ export function Selective({
                 defaultChecked={r.excluded}
               />{" "}
               Exclude this contact
+            </label>
+            <label>
+              <input
+                name="simple_greetings"
+                type="checkbox"
+                defaultChecked={r.simple_greetings}
+              />{" "}
+              Allow simple greetings in Auto reply
             </label>
             <label>
               Reply language

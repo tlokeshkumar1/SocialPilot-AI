@@ -185,7 +185,7 @@ def prompt(data):
     kind = topic(data["message"])
     hint = {
         "family": "The sender asks about your father. Preserve the subject. Only report an approved update about him, never your own status.",
-        "greeting": "Return a short friendly greeting. No status update or follow-up question.",
+        "greeting": "For a greeting alone, reply with a greeting alone. No offers of help, status updates or questions.",
         "meal": f"{meal_reading(data['message'])} Answer in first person using only owner_facts. Preserve negation, food, number and past or present perfect tense. No future plans, follow-up question, translation or gloss. For Romanized Telugu, thinnanu means I ate and inka thinaledu means I haven't eaten yet.",
         "activity": "They ask what you are doing. Use owner_facts if supplied. Otherwise the only known activity is replying to this chat.",
         "location": "They ask where you are. Never guess a location. Use an explicitly shareable location from owner_facts or politely keep it private.",
