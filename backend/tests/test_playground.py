@@ -133,3 +133,12 @@ async def test_guards(lab, case):
     assert res.status_code == 409 or res.json() == {"blocked": True}
     assert len(calls) == int(case in ("rate", "unsafe", "malformed"))
     assert (await c.post("playground/confirm", json=data)).status_code == 409
+
+
+async def test_local_replacement_has_provenance(lab):
+    c, _, calls, state, _ = lab
+    state["reply"] = "Count me in!"
+    ticket = await prepare(c)
+    result = (await c.post("playground/confirm", json=ticket)).json()
+    assert result["reason"] and "Count me in" not in result["reply"]
+    assert result["metrics"]["total"] == 15 and len(calls) == 1

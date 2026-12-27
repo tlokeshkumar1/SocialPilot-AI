@@ -7,8 +7,14 @@ export type Lab = {
   tokens: number;
   limit: number;
 };
-type Review = { ticket: string; payload: Record<string, string> };
+type Review = {
+  target: string;
+  topic: string;
+  ticket: string;
+  payload: Record<string, string>;
+};
 type Result = {
+  reason?: string;
   reply: string;
   language: string;
   intent: string;
@@ -59,7 +65,9 @@ export function Playground({
         });
         if (r.blocked)
           notice(
-            "No validated reply. Check the budget and key. Unsafe output or a provider failure can also block a reply. No retry was made.",
+            r.reason
+              ? r.reason + ". Reply withheld. No additional request was made."
+              : "No validated reply. Check the budget and key. Unsafe output or a provider failure can also block a reply. No retry was made.",
           );
         else if (r.reply) show(r);
         review(undefined);
@@ -119,6 +127,8 @@ export function Playground({
           <h2>
             {lab.live ? "Review one NVIDIA request" : "Review local simulation"}
           </h2>
+          <p>Language guide · {preview.target}</p>
+          <p>Topic hint · {preview.topic}</p>
           {Object.entries(preview.payload).map(
             ([k, v]) =>
               v && (
@@ -186,9 +196,9 @@ export function Playground({
           </label>
           <label>
             Style instructions
-            <input
+            <textarea
               value={instructions}
-              maxLength={180}
+              maxLength={360}
               placeholder="Friendly and concise"
               onChange={(e) => style(e.target.value)}
             />
@@ -228,7 +238,19 @@ export function Playground({
       {error && <article role="alert">{error}</article>}
       {result && (
         <article aria-live="polite">
-          <h2>{lab.live ? "Lightning reply" : "Template preview"}</h2>
+          <h2>
+            {result.reason
+              ? "Local suggestion"
+              : lab.live
+                ? "Lightning reply"
+                : "Template preview"}
+          </h2>
+          {result.reason && (
+            <p role="status">
+              Lightning reply withheld · {result.reason}. This suggestion is a
+              local template. Metrics refer to the original request.
+            </p>
+          )}
           <p>{result.reply}</p>
           <small>
             {result.intent} · {result.language.replace("_", " ")}

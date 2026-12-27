@@ -86,6 +86,8 @@ class Lab(Fixture):
         out["requires_approval"] = self.error == "review"
         if self.error == "unsafe":
             out["reply"] = "send money"
+        if self.error == "commit":
+            out["reply"] = "Count me in! What is the role?"
         return httpx.Response(
             200,
             json=dict(
@@ -396,3 +398,11 @@ async def test_preview_without_dispatch(lab, limit):
     card = (await lab.rx.snapshot())["selective"]["cards"]["22"]
     assert card["wait"] > 0 and card["intent"] == "meal" and "thinnava" in card["reply"]
     assert len(lab.sent) == 1 and (await lab.rx.usage())["attempts"] == 1
+
+
+async def test_no_automated_commitment(lab):
+    lab.set()
+    lab.error = "commit"
+    await lab.batch(lab.msg(text="Python job opening"))
+    card = lab.rx.cards["22"]
+    assert not lab.sent and not card["reply"] and card["state"] == "review required"

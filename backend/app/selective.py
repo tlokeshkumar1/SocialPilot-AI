@@ -17,7 +17,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import ai, db
+from . import ai, conversation, db
 from .polling import UPDATES, Halt, Receiver
 
 LABEL = "AI assistant · "
@@ -31,13 +31,9 @@ class CheckIn(ai.Result):
 
 # Match whole utterances only. Extra requests must not inherit a casual label.
 CHECK_INS = [
-    ("casual", "romanized_telugu", r"(?:e+m+i?|yem)\s*che+s(?:th|t)u+n+a+v+u*"),
-    (
-        "casual",
-        "hinglish",
-        r"(?:(?:bhatha|bhai|bhaiya|yaar|bro) )?kya kar (?:rahe|rhe|rahi|rhi) ho",
-    ),
-    ("meal", "romanized_telugu", r"(?:(?:annam|lunch|dinner) )?th?in+n?a+v(?:a+|u)"),
+    ("casual", "romanized_telugu", conversation.ACTIVITY),
+    ("casual", "hinglish", conversation.HINDI_ACTIVITY),
+    ("meal", "romanized_telugu", conversation.MEAL),
     ("wellbeing", "english", r"(?:hey )?(?:are |r )?(?:you|u) (?:ok(?:ay)?|alright)"),
     ("follow-up", "english", r"(?:is there )?anything else"),
     ("invitation", "hinglish", r"(?:idhar|yahan) (?:aao|ao|aoa)(?: e(?:k|kh) bh?a+r)?"),
@@ -85,10 +81,21 @@ LANGUAGES = ("english", "romanized_telugu", "hinglish", "telugu", "hindi")
 def simulate_reply(text, language):
     kind = ai.classify(text)
     if kind == "unknown":
-        normalized = " ".join(text.casefold().replace(",", " ").split()).rstrip("?! .")
+        normalized = conversation.clean(text)
         for intent, detected, pattern in CHECK_INS:
             if re.fullmatch(pattern, normalized):
                 lang = detected if language == "match" else language
+                reply = TEMPLATES[intent][LANGUAGES.index(lang)]
+                if (
+                    intent == "meal"
+                    and lang == "romanized_telugu"
+                    and re.search(r"th?in{1,2}ara", normalized)
+                ):
+                    reply = (
+                        "Adiginanduku thanks andi! Meerantha thinnara?"
+                        if "aru" in normalized
+                        else "Adiginanduku thanks andi! Meeru thinnara?"
+                    )
                 return CheckIn(
                     intent=intent,
                     language=lang,
@@ -96,13 +103,9 @@ def simulate_reply(text, language):
                     confidence=0.8,
                     suggested_action="draft",
                     requires_approval=True,
-                    reply=TEMPLATES[intent][LANGUAGES.index(lang)],
+                    reply=reply,
                 )
-        if re.search(
-            r"\b(?:developer|engineer|programmer|designer|analyst)\s+(?:openings?|positions?|roles?)\b",
-            text,
-            re.I,
-        ):
+        if conversation.recruiting(text):
             kind = "recruitment"
     return ai.mock(text, kind, language)
 
@@ -600,10 +603,15 @@ class Selective(Receiver):
             ):
                 card["state"] = "blocked"
                 return
+            if self.nim:
+                reason = conversation.issue(payload, out)
+                if reason:
+                    card.update(state="review required", reason=reason, reply="")
+                    return
             card.update(reply=LABEL + out.reply.strip(), state=r.mode)
             if r.mode == "Auto reply":
                 if (
-                    (self.nim and out.requires_approval)
+                    (self.nim and (out.requires_approval or out.intent == "casual"))
                     or out.intent
                     in (
                         "advertising",

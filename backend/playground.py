@@ -17,7 +17,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from app import ai, db
+from app import ai, conversation, db
 from receive import dashboard, hidden
 
 
@@ -27,7 +27,7 @@ class Prompt(BaseModel):
     language: Literal[
         "match", "english", "telugu", "hindi", "hinglish", "romanized_telugu"
     ] = "match"
-    instructions: str = Field("", max_length=180)
+    instructions: str = Field("", max_length=360)
     previous: str = Field("", max_length=360)
 
 
@@ -117,7 +117,12 @@ class Lab:
                 raise HTTPException(422)
             ticket = secrets.token_urlsafe()
             self.pending = (ticket, time.monotonic() + 90, payload)
-            return dict(ticket=ticket, payload=payload)
+            return dict(
+                ticket=ticket,
+                payload=payload,
+                target=conversation.SCRIPTS[conversation.target(payload)],
+                topic=conversation.topic(data.message),
+            )
 
         @app.post("/api/v1/playground/confirm", dependencies=[Depends(owner)])
         async def confirm(data: Approval):
@@ -174,7 +179,20 @@ class Lab:
                     or "nvapi-" in out.reply.lower()
                 ):
                     raise ai.Unavailable
+                reason = conversation.issue(payload, out) if nim else None
+                if reason:
+                    from app.selective import simulate_reply
+
+                    fallback = simulate_reply(payload["message"], payload["language"])
+                    if fallback.intent in (
+                        "unknown",
+                        "suspicious",
+                        "spam",
+                    ) or conversation.issue(payload, fallback):
+                        return {"blocked": True, "reason": reason}
+                    out = fallback
                 return dict(
+                    reason=reason,
                     reply=out.reply,
                     language=out.language,
                     intent=out.intent,

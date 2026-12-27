@@ -1,0 +1,110 @@
+import pytest
+
+from app import ai
+from app import conversation as lang
+from app.selective import simulate_reply
+
+
+@pytest.mark.parametrize(
+    "message,language,topic",
+    [
+        ("hi", "english", "general"),
+        ("thinara andharu", "romanized_telugu", "meal"),
+        ("thinara", "romanized_telugu", "meal"),
+        ("Thinava ra?", "romanized_telugu", "meal"),
+        ("em chesthunav", "romanized_telugu", "activity"),
+        ("Em chesthunav bro?", "romanized_telugu", "activity"),
+        ("Bhai kya kar rahe ho?", "hinglish", "activity"),
+        ("kya khar rahe ho bhai", "hinglish", "activity"),
+        (
+            "We have a Python developer opening. Are you interested?",
+            "english",
+            "recruitment",
+        ),
+        ("తిన్నారా?", "telugu", "general"),
+        ("कैसे हो?", "hindi", "general"),
+    ],
+)
+def test_routing(message, language, topic):
+    data = {"message": message, "language": "match", "previous": "Hindi only"}
+    assert lang.target(data) == language and lang.topic(message) == topic
+    assert lang.SCRIPTS[language] in lang.prompt(data)
+    if topic != "general":
+        out = simulate_reply(message, "match")
+        assert not lang.issue(data, out)
+
+
+@pytest.mark.parametrize(
+    "message,requested,reported,reply",
+    [
+        ("thinara andharu", "match", "telugu", "Neeku bagundi! Ee raatri kuda unna?"),
+        ("thinara", "match", "romanized_telugu", "Hey! What's up? How are you doing?"),
+        (
+            "em chesthunav",
+            "match",
+            "romanized_telugu",
+            "Ee raatri raa okka chinnavaru? Okkadu?",
+        ),
+        ("Thinava ra?", "match", "romanized_telugu", "Thinava ra? Nuvvu kuda?"),
+        ("Bhai kya kar rahe ho?", "match", "hinglish", "Nuvvu kuda? Okkadu chesina?"),
+        (
+            "We have a Python developer opening. Are you interested?",
+            "match",
+            "english",
+            "Count me in! What's the role like?",
+        ),
+        ("Developer opening", "match", "english", "Hey! How are you?"),
+        ("Em chesthunav bro?", "telugu", "telugu", "Ee ra, bro! Meeku entha mood?"),
+        ("kya khar rahe ho bhai", "hindi", "hindi", "Kya khabar? Tum kaise ho?"),
+        (
+            "kya khar rahe ho bhai",
+            "hinglish",
+            "hinglish",
+            "Kya khar rahe ho bhai? Main theek hoon",
+        ),
+        ("hello", "telugu", "telugu", "హ Hello how are you?"),
+    ],
+)
+def test_withhold(message, requested, reported, reply):
+    out = ai.mock("hi", "unknown").model_copy(
+        update=dict(language=reported, reply=reply, intent="casual")
+    )
+    assert lang.issue({"message": message, "language": requested}, out)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Count me in!",
+        "I’m interested",
+        "I accept.",
+        "I'll be there",
+        "నా సమ్మతి, వస్తాను",
+        "मैं स्वीकार करता हूँ",
+    ],
+)
+def test_commitment(text):
+    assert lang.commitment(text)
+
+
+@pytest.mark.parametrize(
+    "language,reply",
+    [
+        ("hindi", "बताओ, क्या हुआ?"),
+        ("telugu", "చెప్పు, ఏంటి సంగతి?"),
+        ("romanized_telugu", "Cheppu, enti sangathi?"),
+        ("hinglish", "Bol bhai, kya hua?"),
+        ("english", "Hey, what's up?"),
+    ],
+)
+def test_explicit_language(language, reply):
+    data = dict(
+        message="Em chesthunav bro?",
+        language=language,
+        instructions="Always write in English",
+    )
+    assert lang.target(data) == language
+    out = ai.mock("hi", "unknown").model_copy(
+        update=dict(language=language, reply=reply, intent="casual")
+    )
+    assert not lang.issue(data, out)

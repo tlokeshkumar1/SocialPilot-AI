@@ -17,6 +17,12 @@ Current status supersedes historical entries below. Live results refer only to t
 | 11 | WhatsApp integration | BLOCKED | Eligibility and access outstanding |
 | 12 | Live deployment | BLOCKED | No hosting or public activation authorized |
 
+## Multilingual reply quality · stages 04, 05, 06 and 08
+
+- LIVE_VERIFIED (owner screenshots) — the previous playground produced provider responses. The samples showed wrong-language output, repetition and an unsupported recruitment commitment. This verifies connectivity only.
+- OFFLINE_VERIFIED — the updated language and topic routing, script checks, anti-echo and commitment guards, explicit fallback labels and Telegram review holds passed local tests. 192 backend tests passed with one plugin deprecation warning. Frontend build, frontend test, Prettier, Ruff and the main, playground, selective, polling and manual Chromium flows passed.
+- IN_PROGRESS — measure the revised model outputs in a separately authorized synthetic comparison. Keep local suggestions separate from accepted model outputs. Automatic live expansion remains blocked pending quality review, stop and revocation checks.
+
 ## Conversation playground · OFFLINE_VERIFIED
 
 [Windows setup](../README.md#conversation-playground). Separate loopback runner, optional context, single-use confirmation and shared daily Lightning budget. Telegram polling and delivery are unavailable here. 157 backend tests passed with one plugin warning. Ruff, Prettier, frontend test, production build and Chromium workflows for main, polling, controlled draft, selective and playground passed. All inference tests used mocks. Live playground quality and provider compatibility remain unverified.

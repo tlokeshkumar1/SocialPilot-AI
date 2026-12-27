@@ -10,7 +10,7 @@ from fastapi import Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy import JSON, Column, MetaData, String, Table
 
-from . import ai, db
+from . import ai, conversation, db
 from .polling import Halt, Receiver
 
 QUESTION = "Could we discuss a Python developer vacancy?"
@@ -147,7 +147,9 @@ class Controlled(Receiver):
                 .values(metrics=self.metrics)
             )
         self.guard()
-        if self.token.get_secret_value() in result.reply:
+        if self.token.get_secret_value() in result.reply or conversation.commitment(
+            result.reply
+        ):
             raise Halt("Unsafe draft")
         self.draft = dict(intent=result.intent, text=result.reply)
         self.phase = "review"

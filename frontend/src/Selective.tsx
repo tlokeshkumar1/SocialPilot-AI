@@ -29,6 +29,7 @@ export type Profile = {
       wait?: number;
       ticket: string;
       intent?: string;
+      reason?: string;
       reply: string;
       language?: string;
     }
@@ -305,9 +306,11 @@ export function Selective({
               )}
               {c.state === "review required" && (
                 <p>
-                  {c.intent === "unknown"
-                    ? "Intent unclear. Auto reply was held."
-                    : "This message needs human review."}
+                  {c.reason
+                    ? c.reason + ". Reply withheld."
+                    : c.intent === "unknown"
+                      ? "Intent unclear. Auto reply was held."
+                      : "This message needs human review."}
                 </p>
               )}
               {c.state === "Manual approval" ? (
