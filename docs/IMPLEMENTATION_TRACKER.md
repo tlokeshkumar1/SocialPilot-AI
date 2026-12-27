@@ -17,6 +17,10 @@ Current status supersedes historical entries below. Live results refer only to t
 | 11 | WhatsApp integration | BLOCKED | Eligibility and access outstanding |
 | 12 | Live deployment | BLOCKED | No hosting or public activation authorized |
 
+## Conditional portfolio search · Stages 4–5 and 8
+
+LIVE_VERIFIED for Pinecone only. Four public entries indexed and OpenPulse retrieved first. OFFLINE_VERIFIED for routing, local approval, timeout and contact isolation. Telegram with retrieval remains IN_PROGRESS.
+
 ## Assistant identity and public facts · Stages 4–6 and 8 · OFFLINE_VERIFIED
 
 Owner screenshots confirm several live casual replies to the pinned tester. They also show provider self-identification, inaccurate recall and repeated text. Editable per-contact assistant identity, approved facts and optional GitHub handle now accompany bounded delivered exchanges. No external repository lookup. Live profile accuracy remains unverified.

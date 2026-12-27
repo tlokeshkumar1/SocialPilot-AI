@@ -17,7 +17,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import ai, conversation, db
+from . import ai, conversation, db, knowledge
 from .polling import UPDATES, Halt, Receiver
 
 LABEL = "AI assistant · "
@@ -620,6 +620,19 @@ class Selective(Receiver):
                     payload["history"].pop(0)
                 if len(json.dumps(payload, ensure_ascii=False)) > ai.cfg.input_limit:
                     raise ai.Unavailable
+                if self.live and self.continuous and k == str(self.sender):
+                    extra = await knowledge.lookup(k, payload)
+                    if not self.eligible(k, card):
+                        return
+                    if extra and self.safe(extra):
+                        payload["profile"]["facts"] = (
+                            r.public_facts + " " + extra
+                        ).strip()
+                        if (
+                            len(json.dumps(payload, ensure_ascii=False))
+                            > ai.cfg.input_limit
+                        ):
+                            payload["profile"]["facts"] = r.public_facts
                 out, tokens = await self.nim.infer(
                     payload, reserve, single=True, ordinary=True
                 )

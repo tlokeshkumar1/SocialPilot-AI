@@ -92,3 +92,11 @@ With the live runner stopped, edit **Assistant identity for this contact**. Save
 The encrypted contact rule is local. Eligible model requests include the selected profile, so NVIDIA and the recipient may see those details. Do not paste credentials, private records or confidential project information. There is no GitHub lookup or automatic import from other chats. When the sender mentions GitHub and the model requests the profile link, the server constructs the URL from the saved handle. Arbitrary model-generated URLs remain blocked.
 
 Remembered turns controls how many recent accepted exchanges are available (zero to three). Each side is limited to 90 characters. Older exchanges are dropped first to fit the request. Skipped and withheld messages are not delivered exchanges. The assistant can still misunderstand context. Test new facts in Draft only before enabling automatic replies. Identity and duplicate checks are heuristic.
+
+### Optional Pinecone portfolio
+
+Continuous mode alone can search a document index using integrated embedding on chunk_text. Use a dedicated index and namespace public-v1. Set PINECONE_HOST to the index host and PINECONE_API_KEY through the process environment. Set SOCIALPILOT_KB_SENDER to the numeric pinned tester ID and SOCIALPILOT_KB_FILE to the absolute path of your approved JSON file. The example portfolio uses public project descriptions. Keep private edits outside Git.
+
+To update, run python -m app.knowledge from backend with write access. Use read-only access at runtime when possible. Removing an entry locally excludes it from future retrieval but leaves the remote document in place. Clear old history when changing permissions.
+
+Only recognized topics and owner-related keywords are searched. Pinecone receives topic labels, never the full chat or tester ID. Only matching, locally approved text is eligible for NVIDIA. Missing settings, timeouts, low relevance and oversize context fall back to the regular profile. Routing uses keywords and recent context and can miss paraphrases.
