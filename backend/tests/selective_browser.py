@@ -70,6 +70,10 @@ with tempfile.TemporaryDirectory() as tmp:
             card = page.locator("section article").last
             assert card.bounding_box()["width"] > 440
             page.get_by_text("recruitment · english").wait_for()
+            page.get_by_label("Test message").fill("thinava")
+            page.get_by_text("Simulate message").click()
+            page.get_by_text("Local preview only.", exact=False).wait_for()
+            page.get_by_text("meal · romanized telugu").wait_for()
             page.get_by_label("Owner takeover").check()
             page.get_by_text("Simulate message").click()
             page.get_by_text("22 · Paused").wait_for()

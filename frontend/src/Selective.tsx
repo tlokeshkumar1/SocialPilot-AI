@@ -26,6 +26,7 @@ export type Profile = {
     {
       state: string;
       text: string;
+      wait?: number;
       ticket: string;
       intent?: string;
       reply: string;
@@ -259,6 +260,9 @@ export function Selective({
           {!p.live && (
             <article>
               <h2>Try an ordinary message</h2>
+              <small>
+                Local templates only. Cooldown previews use no quota.
+              </small>
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -291,6 +295,14 @@ export function Selective({
                 {c.intent && c.intent + " · "}
                 {c.language?.replace("_", " ")}
               </small>
+              {c.wait !== undefined && (
+                <p>
+                  Local preview only. No reply queued.{" "}
+                  {c.wait > 0
+                    ? "Try again in " + c.wait + " seconds."
+                    : "You can simulate again."}
+                </p>
+              )}
               {c.state === "review required" && (
                 <p>
                   {c.intent === "unknown"

@@ -19,6 +19,8 @@ Current status supersedes historical entries below. Live results refer only to t
 
 ## Selective replies · OFFLINE_VERIFIED
 
+OFFLINE_VERIFIED · 149 backend tests passed with one plugin warning. Frontend test, build, Ruff, Prettier and Chromium simulator passed. Local rate-limit previews consume no inference quota and queue no delivery. New simulator templates cover casual check-ins and questions requiring review. Live provider behavior unchanged.
+
 Simulator follow-up · 138 backend tests passed with one plugin warning. Frontend test, build, Ruff, Prettier and Chromium simulator passed. Developer opening and common Romanized Telugu check-ins have local templates. Unknown messages still require review. The live model schema and dispatch gates are unchanged.
 
 - Continued from fec3f68. The [Windows guide](SELECTIVE.md) covers ordinary messages, encrypted profiles, simulation and the bounded live gate. Multi-contact live use is locked.

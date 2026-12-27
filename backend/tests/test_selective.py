@@ -360,3 +360,39 @@ async def test_ordinary_templates(lab, text, intent, language):
         await lab.batch(lab.msg(2, mid=6, text=text))
         assert lab.rx.cards["22"]["state"] == "cooldown active"
         assert len(lab.sent) == 1
+
+
+@pytest.mark.parametrize(
+    "text,intent,lang,state",
+    [
+        ("thinava", "meal", "romanized_telugu", "simulated"),
+        ("Thinnava?", "meal", "romanized_telugu", "simulated"),
+        ("bhatha kya kar rahe ho", "casual", "hinglish", "simulated"),
+        ("Bhai, kya kar rhe ho?", "casual", "hinglish", "simulated"),
+        ("are you okay", "wellbeing", "english", "review required"),
+        ("is there anything else", "follow-up", "english", "review required"),
+        ("idhar aoa ekh bhar", "invitation", "hinglish", "review required"),
+        ("idhar aao ek baar", "invitation", "hinglish", "review required"),
+        ("are you okay with buying this", "unknown", "english", "review required"),
+    ],
+)
+async def test_chat_preview(lab, text, intent, lang, state):
+    lab.rx.nim = None
+    lab.set()
+    await lab.batch(lab.msg(text=text))
+    card = lab.rx.cards["22"]
+    assert (card["intent"], card["language"], card["state"]) == (intent, lang, state)
+    assert len(lab.sent) == int(state == "simulated")
+    if intent != "unknown":
+        assert "introduce yourself" not in card["reply"]
+
+
+@pytest.mark.parametrize("limit", [1, 3])
+async def test_preview_without_dispatch(lab, limit):
+    lab.rx.nim = None
+    lab.set(hourly=limit)
+    await lab.batch(lab.msg(text="em chesthunav"))
+    await lab.batch(lab.msg(2, mid=6, text="thinava"))
+    card = (await lab.rx.snapshot())["selective"]["cards"]["22"]
+    assert card["wait"] > 0 and card["intent"] == "meal" and "thinnava" in card["reply"]
+    assert len(lab.sent) == 1 and (await lab.rx.usage())["attempts"] == 1

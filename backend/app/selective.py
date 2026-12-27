@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import json
+import math
 import re
 import secrets
 import sqlite3
@@ -23,39 +24,86 @@ LABEL = "AI assistant · "
 
 
 class CheckIn(ai.Result):
-    """Only the offline simulator can emit this extra intent."""
+    """Additional labels confined to the local simulator."""
 
-    intent: Literal["casual"]
+    intent: Literal["casual", "meal", "wellbeing", "follow-up", "invitation"]
+
+
+# Match whole utterances only. Extra requests must not inherit a casual label.
+CHECK_INS = [
+    ("casual", "romanized_telugu", r"(?:e+m+i?|yem)\s*che+s(?:th|t)u+n+a+v+u*"),
+    (
+        "casual",
+        "hinglish",
+        r"(?:(?:bhatha|bhai|bhaiya|yaar|bro) )?kya kar (?:rahe|rhe|rahi|rhi) ho",
+    ),
+    ("meal", "romanized_telugu", r"(?:(?:annam|lunch|dinner) )?th?in+n?a+v(?:a+|u)"),
+    ("wellbeing", "english", r"(?:hey )?(?:are |r )?(?:you|u) (?:ok(?:ay)?|alright)"),
+    ("follow-up", "english", r"(?:is there )?anything else"),
+    ("invitation", "hinglish", r"(?:idhar|yahan) (?:aao|ao|aoa)(?: e(?:k|kh) bh?a+r)?"),
+]
+TEMPLATES = {
+    "casual": (
+        "Hey, what’s up?",
+        "Cheppu, enti sangathulu?",
+        "Batao, kya chal raha hai?",
+        "చెప్పు, ఏంటి సంగతులు?",
+        "बताओ, क्या चल रहा है?",
+    ),
+    "meal": (
+        "Thanks for asking! Have you eaten?",
+        "Adiginanduku thanks! Nuvvu thinnava?",
+        "Poochne ke liye thanks! Tumne khaya?",
+        "అడిగినందుకు థాంక్స్! నువ్వు తిన్నావా?",
+        "पूछने के लिए शुक्रिया! तुमने खाया?",
+    ),
+    "wellbeing": (
+        "Thanks for checking in. What made you ask?",
+        "Adiginanduku thanks. Enduku adigavu?",
+        "Poochne ke liye thanks. Kya hua?",
+        "అడిగినందుకు ధన్యవాదాలు. ఏమైంది?",
+        "पूछने के लिए शुक्रिया। क्या हुआ?",
+    ),
+    "follow-up": (
+        "Which part would you like more detail on?",
+        "Deni gurinchi inka vivaralu kavali?",
+        "Kis baare mein aur jaanna hai?",
+        "దేని గురించి ఇంకా వివరాలు కావాలి?",
+        "किस बारे में और जानना है?",
+    ),
+    "invitation": (
+        "What’s up? Can you tell me here?",
+        "Emayindi? Ikkade cheppagalava?",
+        "Kya hua? Yahin bata sakte ho?",
+        "ఏమైంది? ఇక్కడే చెప్పగలవా?",
+        "क्या हुआ? यहीं बता सकते हो?",
+    ),
+}
+LANGUAGES = ("english", "romanized_telugu", "hinglish", "telugu", "hindi")
 
 
 def simulate_reply(text, language):
     kind = ai.classify(text)
     if kind == "unknown":
+        normalized = " ".join(text.casefold().replace(",", " ").split()).rstrip("?! .")
+        for intent, detected, pattern in CHECK_INS:
+            if re.fullmatch(pattern, normalized):
+                lang = detected if language == "match" else language
+                return CheckIn(
+                    intent=intent,
+                    language=lang,
+                    risk_level="low",
+                    confidence=0.8,
+                    suggested_action="draft",
+                    requires_approval=True,
+                    reply=TEMPLATES[intent][LANGUAGES.index(lang)],
+                )
         if re.search(
             r"\b(?:developer|engineer|programmer|designer|analyst)\s+(?:openings?|positions?|roles?)\b",
             text,
             re.I,
         ):
             kind = "recruitment"
-        elif re.fullmatch(
-            r"(?:e+m+i?|yem)\s*che+s(?:th|t)u+n+a+v+u*[?!. ]*", text, re.I
-        ):
-            lang = "romanized_telugu" if language == "match" else language
-            return CheckIn(
-                intent="casual",
-                language=lang,
-                risk_level="low",
-                confidence=0.8,
-                suggested_action="draft",
-                requires_approval=True,
-                reply={
-                    "romanized_telugu": "Cheppu, enti sangathulu?",
-                    "english": "Hey, what’s up?",
-                    "telugu": "చెప్పు, ఏంటి సంగతులు?",
-                    "hindi": "बताओ, क्या चल रहा है?",
-                    "hinglish": "Batao, kya chal raha hai?",
-                }[lang],
-            )
     return ai.mock(text, kind, language)
 
 
@@ -300,6 +348,14 @@ class Selective(Receiver):
         recent = [t for t in self.s["sent"].get(k, []) if now - t < 3600]
         if len(recent) >= r.hourly or (recent and now - recent[-1] < r.cooldown):
             if not self.live and card["state"] == "queued":
+                card["retry_at"] = max(
+                    recent[-1] + r.cooldown,
+                    recent[-r.hourly] + 3600 if len(recent) >= r.hourly else 0,
+                )
+                preview = simulate_reply(card["text"], r.language)
+                card.update(intent=preview.intent, language=preview.language)
+                if preview.intent != "unknown" and self.safe(preview.reply):
+                    card["reply"] = LABEL + preview.reply
                 card["state"] = (
                     "hourly limit reached"
                     if len(recent) >= r.hourly
@@ -548,7 +604,14 @@ class Selective(Receiver):
             if r.mode == "Auto reply":
                 if (
                     (self.nim and out.requires_approval)
-                    or out.intent in ("advertising", "unknown")
+                    or out.intent
+                    in (
+                        "advertising",
+                        "unknown",
+                        "invitation",
+                        "follow-up",
+                        "wellbeing",
+                    )
                     or ai.classify(text) == "advertising"
                     or out.confidence < 0.5
                 ):
@@ -632,7 +695,11 @@ class Selective(Receiver):
                 limit=ai.cfg.nvidia_daily_request_limit,
                 uncertain=list(self.s["uncertain"]),
                 cards={
-                    k: v
+                    k: (
+                        dict(v, wait=max(0, math.ceil(v["retry_at"] - time.time())))
+                        if "retry_at" in v
+                        else v
+                    )
                     for k, v in self.cards.items()
                     if 0 <= time.time() - v["date"] < 300
                 },
