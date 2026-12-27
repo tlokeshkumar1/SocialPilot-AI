@@ -91,7 +91,7 @@ async def test_fail_closed(bad):
         assert not any(k == "getUpdates" for k, _ in f.calls)
 
 
-async def test_offsets_and_minimization(caplog):
+async def test_offsets_and_minimization(caplog, capsys):
     caplog.set_level("INFO")
     f = Fixture()
     r = f.rx
@@ -113,6 +113,11 @@ async def test_offsets_and_minimization(caplog):
     assert [a.get("offset") for a in args] == [None, 4, 6]
     assert args[0]["allowed_updates"] == list(UPDATES)
     assert all(x not in caplog.text for x in [f.secret, "unauthorized", r.challenge])
+    out = capsys.readouterr().out
+    assert "Diagnostic: updates returned" in out
+    assert "Diagnostic: sender match False" in out
+    assert "phrase match True" in out
+    assert all(x not in out for x in (f.secret, "unauthorized", "unrelated", r.challenge, "alpha"))
     with pytest.raises(Halt):
         await r.call(f.transport, "sendMessage")
 
@@ -170,3 +175,11 @@ async def test_receive_only_dashboard():
         await client.post("automation/emergency-stop")
         await asyncio.sleep(0.01)
         assert f.rx.task.done() and not (await client.get("dashboard")).json()["events"]
+
+async def test_diagnostic_failure_does_not_change_filter():
+    f = Fixture()
+    await f.rx.preflight(f.transport)
+    u = f.msg(sender=44)
+    u["business_message"]["date"] = "invalid"
+    await f.rx.handle(f.transport, u)
+    assert f.rx.message is None

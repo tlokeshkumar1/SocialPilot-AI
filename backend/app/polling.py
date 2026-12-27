@@ -136,6 +136,19 @@ class Receiver:
     async def handle(self, client, u):
         if self.stopped:
             return
+        try:
+            if "business_message" in u:
+                m = u["business_message"]
+                print("Diagnostic: business message", flush=True)
+                print("Diagnostic: chat match", (m.get("chat") or {}).get("type") == "private" and (m.get("chat") or {}).get("id") == self.sender, flush=True)
+                print("Diagnostic: sender match", (m.get("from") or {}).get("id") == self.sender, flush=True)
+                print("Diagnostic: non-bot sender", not (m.get("from") or {}).get("is_bot") and not m.get("sender_business_bot") and not m.get("via_bot"), flush=True)
+                print("Diagnostic: connection match", not self.connection or m.get("business_connection_id") == self.connection, flush=True)
+                print("Diagnostic: fresh", self.started is not None and m.get("date", 0) >= self.started, "phrase match", m.get("text") == self.challenge, flush=True)
+            elif "business_connection" in u:
+                print("Diagnostic: connection owner match", (u["business_connection"].get("user") or {}).get("id") == self.owner, flush=True)
+        except Exception:
+            pass        
         change = u.get("business_connection")
         if change:
             if change["user"]["id"] != self.owner:
@@ -212,6 +225,7 @@ class Receiver:
         updates = await self.call(client, "getUpdates", **args)
         if not isinstance(updates, list):
             raise Halt("Invalid update response")
+        print("Diagnostic: updates returned", len(updates), flush=True)
         for u in updates:
             uid = u["update_id"]
             if type(uid) is not int or uid < 0:
