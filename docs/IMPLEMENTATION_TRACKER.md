@@ -17,6 +17,10 @@ Current status supersedes historical entries below. Live results refer only to t
 | 11 | WhatsApp integration | BLOCKED | Eligibility and access outstanding |
 | 12 | Live deployment | BLOCKED | No hosting or public activation authorized |
 
+## Direct GitHub profile requests · OFFLINE_VERIFIED
+
+A missing model marker now falls back to the configured profile URL on direct English requests. All 26 continuous tests passed, including the reported wording. Live Telegram verification pending.
+
 ## Conditional portfolio search · Stages 4–5 and 8
 
 LIVE_VERIFIED for Pinecone only. Four public entries indexed and OpenPulse retrieved first. OFFLINE_VERIFIED for routing, local approval, timeout and contact isolation. Telegram with retrieval remains IN_PROGRESS.

@@ -172,6 +172,12 @@ async def test_casual_opt_in(
         ("Who are you?", "I'm Atlas, Mira's AI assistant.", True),
         ("Who are you?", "I'm Nemotron, a language model.", False),
         ("Can you share her GitHub account?", "Here is her profile [GITHUB]", True),
+        (
+            "share your github profile",
+            "I don't have a personal GitHub profile, but I can help you find sample42's account.",
+            True,
+        ),
+        ("Could you send me Mira's GitHub link?", "Here is the profile.", True),
         ("Please send a link", "[GITHUB]", False),
         ("Her GitHub?", "https://github.com/other", False),
         ("What was my question?", "I don't have memory of past conversations.", False),
@@ -206,7 +212,9 @@ async def test_public_profile(continuous, message, reply, accepted):
     )
     assert f.inputs[0]["history"][0][0] == "Tell me more"
     assert len(f.sent) == int(accepted), f.rx.cards
-    if accepted:
+    if accepted and "github" in message.lower() and "[GITHUB]" not in reply:
+        assert f.sent[0]["text"] == LABEL + "https://github.com/sample42"
+    elif accepted:
         assert f.sent[0]["text"] == LABEL + reply.replace(
             " [GITHUB]", "\nhttps://github.com/sample42"
         )

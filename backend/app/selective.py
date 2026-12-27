@@ -686,7 +686,22 @@ class Selective(Receiver):
                         out = shortened
             github_request = bool(r.github and re.search(r"\bgit\s*hub\b", text, re.I))
             reply = out.reply.strip()
-            if "[GITHUB]" in reply:
+            # A direct profile request should still work when the model
+            # discusses its own identity and omits the link placeholder.
+            owner = re.escape(r.owner_name.strip()) if r.owner_name.strip() else r"(?!)"
+            direct_profile = github_request and re.fullmatch(
+                r"(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?"
+                r"(?:(?:share|send|show|give)(?:\s+me)?\s+)?"
+                rf"(?:(?:your|his|her|their|the|{owner}(?:['’]s)?)\s+)?"
+                r"git\s*hub(?:\s+(?:profile|account))?(?:\s+(?:link|url))?"
+                r"(?:\s+please)?[?!.]*",
+                " ".join(text.split()),
+                re.I,
+            )
+            fallback = direct_profile and "[GITHUB]" not in reply
+            if fallback:
+                reply = "https://github.com/" + r.github
+            elif "[GITHUB]" in reply:
                 if not github_request or reply.count("[GITHUB]") != 1:
                     card.update(
                         state="review required",
@@ -699,8 +714,8 @@ class Selective(Receiver):
                     + "\nhttps://github.com/"
                     + r.github
                 ).strip()
-            screening_text = (text, out.reply)
-            if github_request and "[GITHUB]" in out.reply:
+            screening_text = (text, "GitHub profile" if fallback else out.reply)
+            if github_request and (fallback or "[GITHUB]" in out.reply):
                 # Exempt only the approved handle and the term GitHub account.
                 screening_text = tuple(
                     re.sub(
