@@ -243,3 +243,27 @@ input[type="checkbox"] {
   min-height: 6rem;
   resize: vertical;
 }
+main.lab {
+  max-width: 820px;
+  margin: auto;
+}
+.lab :is(textarea, input, select, progress) {
+  width: 100%;
+  display: block;
+  margin-top: 6px;
+  accent-color: #08766c;
+}
+.lab p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 8px 0;
+}
+.lab .buttons {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+.lab article[aria-live] {
+  border-left: 4px solid #08766c;
+}

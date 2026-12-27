@@ -71,7 +71,7 @@ def dashboard(receiver, password):
         ):
             raise HTTPException(401)
         logged_in = True
-        if receiver.task is None and not receiver.stopped:
+        if hasattr(receiver, 'run') and receiver.task is None and not receiver.stopped:
             receiver.task = asyncio.create_task(receiver.run())
         return {"access": session, "refresh": ""}
 

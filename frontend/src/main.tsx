@@ -1,3 +1,4 @@
+import { Playground, type Lab } from "./Playground";
 import { Selective, type Profile } from "./Selective";
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -229,6 +230,7 @@ function Review({
 }
 
 type Data = {
+  playground?: Lab;
   selective?: Profile;
   demo?: boolean;
   controlled?: Control;
@@ -329,6 +331,14 @@ export function App() {
           "Loading…"
         )}
       </main>
+    );
+  if (d.playground)
+    return (
+      <Playground
+        lab={d.playground}
+        request={request}
+        refresh={() => q.refetch()}
+      />
     );
   if (d.selective)
     return (

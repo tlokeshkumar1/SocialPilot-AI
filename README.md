@@ -131,3 +131,16 @@ Type `APPROVE TEST POLLING`. Enter the numeric owner and tester IDs, new tempora
 2. Review the received card. Only after explicit inference approval choose **Generate AI Reply** and confirm one Lightning request. Only the fixed vacancy question goes to NVIDIA alongside system instructions and schema. Check intent, reply, latency and usage.
 3. Edit locally or reject. In the second mode **Review for sending** freezes the edited text for inspection. Back to edit invalidates that confirmation. Only after separate authorization for the exact reply choose **Approve and send one real reply**. Telegram acceptance does not prove receipt. Confirm privately with the tester. On uncertainty inspect Telegram manually and never retry.
 4. Emergency stop, close with Ctrl+C and disconnect the test bot when finished. Drafts expire in memory. Draft-only sessions cannot be upgraded. Starting over requires fresh approval, message and quota. Do not reset the database.
+
+## Conversation playground
+
+Stop any existing pilot separately. The playground runs on its own loopback port and cannot stop other processes. Build frontend with npm run build, then from the existing Windows backend directory use one command.
+
+- Offline template preview — `.\.venv\Scripts\python.exe playground.py`
+- NVIDIA preview — `.\.venv\Scripts\python.exe playground.py --nim`
+
+Open http://127.0.0.1:18949 and sign in with the temporary password you entered in the terminal. NVIDIA mode requires a fresh dedicated key at the hidden terminal prompt. Keep the global provider mock, automation off and dry-run on. No Telegram token is required. Do not enter credentials or real private conversations as test text.
+
+Choose a reply language or match the message. Try a synthetic check-in with optional style instructions. Context starts empty. Use last exchange as context copies a shortened pair into the editable context box. Review the exact user fields before confirming one request within 90 seconds. The model also receives the application system prompt and JSON schema. Each live approval permits one Lightning attempt, no automatic retry, with a 256 output-token cap. Blocked or invalid responses can still consume an attempt. The shared daily counter resets at midnight UTC. Only validated outputs contribute to displayed token totals.
+
+Use End session then Ctrl+C. Requests in flight cannot be recalled. The runner keeps the key and pending text in process memory. Only aggregate live usage goes to the backend database. No send or polling endpoints are mounted. No conversation history is loaded from Telegram. Mock responses are templates and cannot demonstrate live model quality.
