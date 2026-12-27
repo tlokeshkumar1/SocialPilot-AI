@@ -7,17 +7,21 @@ Current status supersedes historical entries below. Live results refer only to t
 | 01 | Environment and architecture | OFFLINE_VERIFIED | Local development and build |
 | 02 | Backend foundation | OFFLINE_VERIFIED | API and persistence regression |
 | 03 | Contact permission engine | OFFLINE_VERIFIED | Per-contact rules, exclusion and takeover |
-| 04 | NVIDIA NIM integration | LIVE_VERIFIED | Synthetic and manual Lightning draft. Ordinary-message schema tested offline |
-| 05 | Message processing | LIVE_VERIFIED | Manual workflow. Selective automation OFFLINE_VERIFIED |
-| 06 | Web dashboard | LIVE_VERIFIED | Manual flow. New selective controls OFFLINE_VERIFIED |
+| 04 | NVIDIA NIM integration | LIVE_VERIFIED | Synthetic and manual Lightning draft. One automatic greeting in the pinned pilot |
+| 05 | Message processing | LIVE_VERIFIED | Manual workflow and one automatic greeting |
+| 06 | Web dashboard | LIVE_VERIFIED | Manual flow, pinned greeting and session limit displayed |
 | 07 | Android app | IN_PROGRESS | TypeScript and bundle passed. Signing and device pending |
-| 08 | Telegram integration | LIVE_VERIFIED | One manual reply. Automatic send, stop and revocation tests BLOCKED pending approval |
+| 08 | Telegram integration | LIVE_VERIFIED | One manual reply and one automatic greeting. Live stop and revocation pending separate approval |
 | 09 | Instagram integration | IN_PROGRESS | Mock OAuth only |
 | 10 | Docker and ARM64 | IN_PROGRESS | Prior configuration checks. ARM64 runtime outstanding |
 | 11 | WhatsApp integration | BLOCKED | Eligibility and access outstanding |
 | 12 | Live deployment | BLOCKED | No hosting or public activation authorized |
 
-## Greeting pilot · Stages 5, 6 and 8 · OFFLINE_VERIFIED
+## 2026-12-27 · One automatic Telegram greeting · LIVE_VERIFIED
+
+Owner screenshots show one AI-labeled automatic greeting delivered to the pinned tester. The dashboard received the follow-up and enforced the single-inference session limit. Continuous replies remain unverified. Verify emergency stop and permission revocation separately on this same contact before expansion.
+
+## Earlier greeting pilot · Stages 5, 6 and 8 · OFFLINE_VERIFIED
 
 Owner screenshots show live receipt and review of Hello. No automatic delivery confirmed. A per-contact option now allows plain greeting exchanges only when all other checks pass. It defaults off. The dashboard distinguishes saved mode, inference limit and review reasons. See [pilot guidance](SELECTIVE.md#when-hello-is-held).
 
