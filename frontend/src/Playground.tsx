@@ -36,6 +36,7 @@ export function Playground({
   refresh: () => Promise<unknown>;
 }) {
   const [message, setMessage] = useState(""),
+    [facts, setFacts] = useState(""),
     [previous, context] = useState(""),
     [instructions, style] = useState(""),
     [language, lang] = useState("match");
@@ -53,6 +54,7 @@ export function Playground({
           await request("playground/prepare", {
             message,
             previous,
+            owner_facts: facts,
             instructions,
             language,
           }),
@@ -63,6 +65,7 @@ export function Playground({
           ticket: preview.ticket,
           approve,
         });
+        if (approve) setFacts("");
         if (r.blocked) {
           const label = [
             r.code,
@@ -214,6 +217,17 @@ export function Playground({
               onChange={(e) => style(e.target.value)}
             />
           </label>
+          {lab.live && (
+            <label>
+              Facts for this reply only
+              <textarea
+                maxLength={180}
+                value={facts}
+                onChange={(e) => setFacts(e.target.value)}
+                placeholder="Optional synthetic detail, e.g. I just finished lunch. Included in this request only."
+              />
+            </label>
+          )}
           <label>
             Optional context
             <textarea
@@ -235,6 +249,7 @@ export function Playground({
               disabled={busy}
               onClick={() => {
                 setMessage("");
+                setFacts("");
                 style("");
                 context("");
                 show(undefined);
@@ -249,17 +264,11 @@ export function Playground({
       {error && <article role="alert">{error}</article>}
       {result && (
         <article aria-live="polite">
-          <h2>
-            {result.reason
-              ? "Local suggestion"
-              : lab.live
-                ? "Lightning reply"
-                : "Template preview"}
-          </h2>
+          <h2>{lab.live ? "Lightning draft" : "Offline template"}</h2>
           {result.reason && (
             <p role="status">
-              Lightning reply withheld · {result.reason}. This suggestion is a
-              local template. Metrics refer to the original request.
+              Review only · {result.reason}. This is the original model output.
+              Nothing was sent to Telegram.
             </p>
           )}
           <p>{result.reply}</p>
@@ -275,6 +284,7 @@ export function Playground({
           )}
           <button
             className="soft"
+            disabled={!!result.reason}
             onClick={() => {
               context(
                 (

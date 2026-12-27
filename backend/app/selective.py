@@ -40,25 +40,25 @@ CHECK_INS = [
 ]
 TEMPLATES = {
     "casual": (
-        "Hey, what’s up?",
-        "Cheppu, enti sangathulu?",
-        "Batao, kya chal raha hai?",
-        "చెప్పు, ఏంటి సంగతులు?",
-        "बताओ, क्या चल रहा है?",
+        "Just replying to your message.",
+        "Nee message ki reply isthunna.",
+        "Abhi tumhare message ka reply kar raha hoon.",
+        "నీ మెసేజ్‌కి రిప్లై ఇస్తున్నా.",
+        "अभी तुम्हारे मैसेज का जवाब दे रहा हूँ।",
     ),
     "meal": (
-        "Thanks for asking! Have you eaten?",
-        "Adiginanduku thanks! Nuvvu thinnava?",
-        "Poochne ke liye thanks! Tumne khaya?",
-        "అడిగినందుకు థాంక్స్! నువ్వు తిన్నావా?",
-        "पूछने के लिए शुक्रिया! तुमने खाया?",
+        "Thanks for checking in!",
+        "Adiginanduku thanks!",
+        "Poochne ke liye thanks!",
+        "అడిగినందుకు థాంక్స్!",
+        "पूछने के लिए शुक्रिया!",
     ),
     "wellbeing": (
-        "Thanks for checking in. What made you ask?",
-        "Adiginanduku thanks. Enduku adigavu?",
-        "Poochne ke liye thanks. Kya hua?",
-        "అడిగినందుకు ధన్యవాదాలు. ఏమైంది?",
-        "पूछने के लिए शुक्रिया। क्या हुआ?",
+        "I appreciate you checking in.",
+        "Adiginanduku thanks ra.",
+        "Poochne ke liye shukriya.",
+        "అడిగినందుకు ధన్యవాదాలు.",
+        "पूछने के लिए शुक्रिया।",
     ),
     "follow-up": (
         "Which part would you like more detail on?",
@@ -86,16 +86,6 @@ def simulate_reply(text, language):
             if re.fullmatch(pattern, normalized):
                 lang = detected if language == "match" else language
                 reply = TEMPLATES[intent][LANGUAGES.index(lang)]
-                if (
-                    intent == "meal"
-                    and lang == "romanized_telugu"
-                    and re.search(r"th?in{1,2}ara", normalized)
-                ):
-                    reply = (
-                        "Adiginanduku thanks andi! Meerantha thinnara?"
-                        if "aru" in normalized
-                        else "Adiginanduku thanks andi! Meeru thinnara?"
-                    )
                 return CheckIn(
                     intent=intent,
                     language=lang,
@@ -611,7 +601,21 @@ class Selective(Receiver):
             card.update(reply=LABEL + out.reply.strip(), state=r.mode)
             if r.mode == "Auto reply":
                 if (
-                    (self.nim and (out.requires_approval or out.intent == "casual"))
+                    (
+                        self.nim
+                        and (
+                            out.requires_approval
+                            or out.intent == "casual"
+                            or conversation.topic(text)
+                            in (
+                                "location",
+                                "invitation",
+                                "meal",
+                                "activity",
+                                "greeting",
+                            )
+                        )
+                    )
                     or out.intent
                     in (
                         "advertising",

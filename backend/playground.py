@@ -66,6 +66,7 @@ class Prompt(BaseModel):
         "match", "english", "telugu", "hindi", "hinglish", "romanized_telugu"
     ] = "match"
     instructions: str = Field("", max_length=360)
+    owner_facts: str = Field("", max_length=180)
     previous: str = Field("", max_length=360)
 
 
@@ -148,6 +149,8 @@ class Lab:
             if self.stopped or self.busy:
                 raise HTTPException(409)
             payload = data.model_dump()
+            if not data.owner_facts:
+                payload.pop("owner_facts")
             raw = json.dumps(payload, ensure_ascii=False)
             if len(raw) > ai.cfg.input_limit or re.search(
                 r"nvapi-|\b\d{6,16}:[\w-]{20,}|-----BEGIN .*PRIVATE KEY", raw, re.I
@@ -218,19 +221,8 @@ class Lab:
                 ):
                     raise ai.Unavailable("QUALITY_CHECK_FAILED")
                 reason = conversation.issue(payload, out) if nim else None
-                if reason:
-                    from app.selective import simulate_reply
-
-                    fallback = simulate_reply(payload["message"], payload["language"])
-                    if fallback.intent in (
-                        "unknown",
-                        "suspicious",
-                        "spam",
-                    ) or conversation.issue(payload, fallback):
-                        return dict(
-                            blocked=True, code="QUALITY_CHECK_FAILED", reason=reason
-                        )
-                    out = fallback
+                # This isolated lab exposes the actual draft for evaluation only.
+                # Delivery continues to apply the stricter policy in Selective.
                 return dict(
                     reason=reason,
                     reply=out.reply,

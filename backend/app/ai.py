@@ -152,7 +152,7 @@ def mock(text, kind, language="match"):
             "Could you introduce yourself and let me know why you’re reaching out?",
             "Could you share the company, job description, salary range, location and interview details?",
             "Thanks, I’m not interested at the moment.",
-            "Could you share your requirements and timeline?",
+            "Thanks for reaching out. Please share the project requirements and timeline.",
         ],
         "hindi": [
             "आप कौन हैं और किस बारे में बात करना चाहते हैं?",

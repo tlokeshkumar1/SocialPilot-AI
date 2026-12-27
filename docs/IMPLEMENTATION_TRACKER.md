@@ -17,6 +17,12 @@ Current status supersedes historical entries below. Live results refer only to t
 | 11 | WhatsApp integration | BLOCKED | Eligibility and access outstanding |
 | 12 | Live deployment | BLOCKED | No hosting or public activation authorized |
 
+## Direct conversational replies · OFFLINE_VERIFIED
+
+The NVIDIA playground now shows validated model drafts with separate review warnings. No local template substitution. Single-turn owner facts support direct replies. Removed canned question examples and phrase requirements from the live prompt and validator. Telegram retains separate review and delivery gates. Offline simulation still uses templates.
+
+210 backend tests passed with one plugin warning. Ruff, Prettier, frontend test, build and Chromium main, playground, selective, polling and manual workflows passed. Updated live conversational quality is IN_PROGRESS pending separately approved testing.
+
 ## Playground diagnostics · OFFLINE_VERIFIED
 
 203 backend tests passed with one pytest plugin warning. Frontend build, Vitest, Prettier, Ruff and the Chromium playground workflow passed. Restored explicit schema guidance for ordinary messages and validated single fenced JSON objects. Authentication, access, quota, provider throttling, timeouts, invalid output and policy holds now have separate diagnostic codes. No raw provider error bodies are displayed. Prior failed live attempts cannot be attributed retroactively. Live retest pending approval.

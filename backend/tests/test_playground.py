@@ -168,12 +168,12 @@ async def test_guards(lab, case):
     assert (await c.post("playground/confirm", json=data)).status_code == 409
 
 
-async def test_local_replacement_has_provenance(lab):
+async def test_original_model_draft_is_flagged_without_template(lab):
     c, _, calls, state, _ = lab
     state["reply"] = "Count me in!"
     ticket = await prepare(c)
     result = (await c.post("playground/confirm", json=ticket)).json()
-    assert result["reason"] and "Count me in" not in result["reply"]
+    assert result["reason"] and result["reply"] == "Count me in!"
     assert result["metrics"]["total"] == 15 and len(calls) == 1
 
 
@@ -211,3 +211,22 @@ async def test_fenced_json(lab):
     state["fence"] = True
     result = (await c.post("playground/confirm", json=await prepare(c))).json()
     assert result["metrics"]["total"] == 15 and len(calls) == 1
+
+
+async def test_owner_facts_are_explicit_and_not_retained(lab):
+    c, _, calls, state, _ = lab
+    state["reply"] = "Avunu, ippude thinnanu."
+    data = dict(message="thinava", owner_facts="Just had lunch.")
+    preview = (await c.post("playground/prepare", json=data)).json()
+    assert not calls and preview["payload"]["owner_facts"] == data["owner_facts"]
+    res = (
+        await c.post(
+            "playground/confirm", json=dict(ticket=preview["ticket"], approve=True)
+        )
+    ).json()
+    assert (
+        res["reply"] == state["reply"]
+        and calls[0]["owner_facts"] == data["owner_facts"]
+    )
+    await c.post("playground/confirm", json=await prepare(c))
+    assert "owner_facts" not in calls[1]

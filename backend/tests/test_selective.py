@@ -396,7 +396,12 @@ async def test_preview_without_dispatch(lab, limit):
     await lab.batch(lab.msg(text="em chesthunav"))
     await lab.batch(lab.msg(2, mid=6, text="thinava"))
     card = (await lab.rx.snapshot())["selective"]["cards"]["22"]
-    assert card["wait"] > 0 and card["intent"] == "meal" and "thinnava" in card["reply"]
+    assert (
+        card["wait"] > 0
+        and card["intent"] == "meal"
+        and "?" not in card["reply"]
+        and card["reply"].startswith(LABEL)
+    )
     assert len(lab.sent) == 1 and (await lab.rx.usage())["attempts"] == 1
 
 

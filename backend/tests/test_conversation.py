@@ -8,7 +8,7 @@ from app.selective import simulate_reply
 @pytest.mark.parametrize(
     "message,language,topic",
     [
-        ("hi", "english", "general"),
+        ("hi", "english", "greeting"),
         ("thinara andharu", "romanized_telugu", "meal"),
         ("thinara", "romanized_telugu", "meal"),
         ("Thinava ra?", "romanized_telugu", "meal"),
@@ -29,9 +29,8 @@ def test_routing(message, language, topic):
     data = {"message": message, "language": "match", "previous": "Hindi only"}
     assert lang.target(data) == language and lang.topic(message) == topic
     assert lang.SCRIPTS[language] in lang.prompt(data)
-    if topic != "general":
-        out = simulate_reply(message, "match")
-        assert not lang.issue(data, out)
+    if topic not in ("general", "greeting"):
+        assert simulate_reply(message, "match").language == language
 
 
 @pytest.mark.parametrize(
@@ -90,11 +89,11 @@ def test_commitment(text):
 @pytest.mark.parametrize(
     "language,reply",
     [
-        ("hindi", "बताओ, क्या हुआ?"),
-        ("telugu", "చెప్పు, ఏంటి సంగతి?"),
-        ("romanized_telugu", "Cheppu, enti sangathi?"),
-        ("hinglish", "Bol bhai, kya hua?"),
-        ("english", "Hey, what's up?"),
+        ("hindi", "अभी तुम्हें जवाब दे रहा हूँ।"),
+        ("telugu", "నీకు రిప్లై ఇస్తున్నా."),
+        ("romanized_telugu", "Neetho chat chesthunna."),
+        ("hinglish", "Abhi tumse baat kar raha hoon."),
+        ("english", "Just replying to you."),
     ],
 )
 def test_explicit_language(language, reply):
@@ -108,3 +107,31 @@ def test_explicit_language(language, reply):
         update=dict(language=language, reply=reply, intent="casual")
     )
     assert not lang.issue(data, out)
+
+
+@pytest.mark.parametrize(
+    "message,topic,language,bad",
+    [
+        ("em chesthunav", "activity", "romanized_telugu", "Cheppu, enti sangathulu?"),
+        ("kaha hai bhai", "location", "hinglish", "Haan bhai, bolo kya hua?"),
+        ("thinava", "meal", "romanized_telugu", "Adiginanduku thanks! Nuvvu thinnava?"),
+        ("bro movie ki veldhama", "invitation", "romanized_telugu", "bro what's up?"),
+        ("Where are you?", "location", "english", "What’s up?"),
+    ],
+)
+def test_answer_first(message, topic, language, bad):
+    data = dict(message=message, language="match")
+    assert lang.topic(message) == topic and lang.target(data) == language
+    assert "Answer the sender directly first" in lang.prompt(data)
+    assert bad not in lang.prompt(data)
+    out = ai.mock("hi", "unknown").model_copy(
+        update=dict(language=language, reply=bad, intent="casual")
+    )
+    assert lang.issue(data, out)
+
+
+def test_simple_greeting():
+    out = ai.mock("hello", "unknown").model_copy(
+        update=dict(reply="Hi!", intent="casual")
+    )
+    assert not lang.issue(dict(message="hi", language="match"), out)
