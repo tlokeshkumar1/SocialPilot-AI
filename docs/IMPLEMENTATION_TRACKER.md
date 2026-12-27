@@ -17,6 +17,10 @@ Current status supersedes historical entries below. Live results refer only to t
 | 11 | WhatsApp integration | BLOCKED | Eligibility and access outstanding |
 | 12 | Live deployment | BLOCKED | No hosting or public activation authorized |
 
+## Saved casual permission · Stage 6 · OFFLINE_VERIFIED
+
+Owner screenshots showed a checked control while the active rule reported casual replies off. The dashboard now shows the saved value, blocks start with unsaved edits and locks greeting and casual checkboxes while running. Build, Vitest and Chromium simulation and mocked continuous save/start/stop tests passed. Live casual delivery remains unverified.
+
 ## Continuous casual replies · OFFLINE_VERIFIED
 
 Owner screenshots confirm a delivered greeting during continuous operation and a follow-up held under the greeting-only policy. Separate casual permission defaults off and applies only to the pinned continuous runner. 80 continuous and selective tests passed, including a mocked follow-up send. Browser opt-in, simulation, build, Vitest and lint passed. Live casual delivery remains unverified.

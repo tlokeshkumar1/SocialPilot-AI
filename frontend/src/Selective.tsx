@@ -55,6 +55,9 @@ export function Selective({
   const [id, set] = useState(p.tester),
     [notice, show] = useState("");
   const r = p.rules[id] ?? defaults;
+  const [editedRevision, markEdited] = useState<number>();
+  const dirty = p.live && p.stopped && editedRevision === p.revision;
+  const locked = p.live && !p.stopped;
   async function run(path: string, body: unknown = {}) {
     show("");
     try {
@@ -142,9 +145,18 @@ export function Selective({
           Unknown contacts are blocked. Owner replies pause the contact. All
           replies include an AI label.
         </p>
+        {p.continuous && (
+          <p>
+            <b>Saved casual replies · {r.casual_replies ? "On" : "Off"}</b>{" "}
+            {r.mode !== "Auto reply" && "Requires Auto reply mode."}
+          </p>
+        )}
+        {dirty && (
+          <p role="alert">Unsaved changes. Click Save rule before starting.</p>
+        )}
         {p.stopped && (
           <button
-            disabled={!!p.uncertain.length}
+            disabled={dirty || !!p.uncertain.length}
             onClick={() => {
               if (
                 !p.live ||
@@ -212,7 +224,13 @@ export function Selective({
             </button>
           ))}
           <form
-            key={id + "-" + p.revision}
+            key={id + "-" + p.revision + "-" + locked}
+            onChange={() => {
+              if (p.live && p.stopped) {
+                markEdited(p.revision);
+                show("");
+              }
+            }}
             onSubmit={(e) => {
               e.preventDefault();
               const form = new FormData(e.currentTarget);
@@ -231,7 +249,11 @@ export function Selective({
                   typeof val === "number"
                     ? Number(form.get(key))
                     : typeof val === "boolean"
-                      ? form.has(key)
+                      ? (key === "casual_replies" &&
+                          (locked || !p.continuous)) ||
+                        (key === "simple_greetings" && locked)
+                        ? !!r[key]
+                        : form.has(key)
                       : (form.get(key) ?? r[key as keyof Rule]),
                 ]),
               );
@@ -276,6 +298,7 @@ export function Selective({
             <label>
               <input
                 name="simple_greetings"
+                disabled={locked}
                 type="checkbox"
                 defaultChecked={r.simple_greetings}
               />{" "}
@@ -286,6 +309,7 @@ export function Selective({
                 <input
                   type="checkbox"
                   name="casual_replies"
+                  disabled={locked}
                   defaultChecked={r.casual_replies}
                 />{" "}
                 Allow low-risk casual replies
@@ -355,6 +379,7 @@ export function Selective({
               Include weekends
             </label>
             <button>Save rule</button>
+            {dirty && <small>Save your changes before starting polling.</small>}
             <small>
               Saving clears pending replies and memory for this contact.
             </small>
