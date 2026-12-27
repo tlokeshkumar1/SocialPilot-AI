@@ -63,13 +63,24 @@ export function Playground({
           ticket: preview.ticket,
           approve,
         });
-        if (r.blocked)
+        if (r.blocked) {
+          const label = [
+            r.code,
+            r.http && "HTTP " + r.http,
+            r.field && "Field " + r.field,
+          ]
+            .filter(Boolean)
+            .join(" · ");
           notice(
-            r.reason
-              ? r.reason + ". Reply withheld. No additional request was made."
-              : "No validated reply. Check the budget and key. Unsafe output or a provider failure can also block a reply. No retry was made.",
+            label +
+              " — " +
+              r.reason +
+              (r.retry_after
+                ? " Wait at least " + r.retry_after + " seconds."
+                : "") +
+              " No automatic retry.",
           );
-        else if (r.reply) show(r);
+        } else if (r.reply) show(r);
         review(undefined);
       }
     } catch {

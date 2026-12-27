@@ -16,9 +16,47 @@ from fastapi import Depends, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from sqlalchemy.exc import SQLAlchemyError
 
 from app import ai, conversation, db
 from receive import dashboard, hidden
+
+FAILURES = {
+    "AUTHENTICATION_FAILED": "NVIDIA rejected authentication. Check the dedicated key locally.",
+    "ACCESS_DENIED": "NVIDIA denied access. Check model permissions for this account.",
+    "ENDPOINT_NOT_FOUND": "The selected endpoint or model was not found.",
+    "REQUEST_REJECTED": "NVIDIA rejected the request. Check model parameters and structured output support.",
+    "RATE_LIMITED": "NVIDIA rate limited the request. This is separate from the local daily budget.",
+    "COOLDOWN": "Local protection paused requests. No request was sent.",
+    "DAILY_LIMIT": "The local daily attempt limit was reached. No request was sent.",
+    "API_TIMEOUT": "NVIDIA did not respond in time. The attempt may still count.",
+    "NETWORK_ERROR": "Connection to NVIDIA failed. Check network and TLS settings.",
+    "PROVIDER_ERROR": "The provider returned an error.",
+    "INVALID_RESPONSE": "Unexpected provider response format.",
+    "INVALID_JSON": "The model response was not valid JSON.",
+    "EMPTY_RESPONSE": "The model returned no usable content.",
+    "INCOMPLETE_RESPONSE": "The model stopped without a complete result.",
+    "OUTPUT_TRUNCATED": "The response reached its output limit. Shorten the input or requested reply.",
+    "MODEL_MISMATCH": "The returned model identity did not match Lightning.",
+    "INVALID_USAGE": "The provider token counts were missing or inconsistent.",
+    "SCHEMA_VALIDATION_FAILED": "The model output did not match the expected fields.",
+    "QUALITY_CHECK_FAILED": "The reply failed validation or safety checks and was withheld.",
+    "USAGE_STORAGE_ERROR": "Local usage storage failed. Check the database before making another request.",
+    "INTERNAL_ERROR": "Local processing failed. Check your installation and restart the playground.",
+    "STOPPED": "This session has ended.",
+}
+
+
+def failure(exc):
+    code = exc.code if exc.code in FAILURES else "INTERNAL_ERROR"
+    return dict(
+        blocked=True,
+        code=code,
+        reason=FAILURES[code],
+        http=exc.status,
+        retry_after=exc.wait,
+        field=exc.field,
+    )
 
 
 class Prompt(BaseModel):
@@ -166,10 +204,10 @@ class Lab:
                     from app.selective import simulate_reply
 
                     if not await reserve():
-                        raise ai.Unavailable
+                        raise ai.Unavailable("DAILY_LIMIT")
                     text = payload["message"]
                     if ai.classify(text) in ("spam", "suspicious"):
-                        raise ai.Unavailable
+                        raise ai.Unavailable("QUALITY_CHECK_FAILED")
                     out = simulate_reply(text, payload["language"])
                     metrics = {}
                 if (
@@ -178,7 +216,7 @@ class Lab:
                     or ai.classify(out.reply) in ("spam", "suspicious")
                     or "nvapi-" in out.reply.lower()
                 ):
-                    raise ai.Unavailable
+                    raise ai.Unavailable("QUALITY_CHECK_FAILED")
                 reason = conversation.issue(payload, out) if nim else None
                 if reason:
                     from app.selective import simulate_reply
@@ -189,7 +227,9 @@ class Lab:
                         "suspicious",
                         "spam",
                     ) or conversation.issue(payload, fallback):
-                        return {"blocked": True, "reason": reason}
+                        return dict(
+                            blocked=True, code="QUALITY_CHECK_FAILED", reason=reason
+                        )
                     out = fallback
                 return dict(
                     reason=reason,
@@ -198,8 +238,12 @@ class Lab:
                     intent=out.intent,
                     metrics=metrics,
                 )
+            except ai.Unavailable as exc:
+                return failure(ai.Unavailable("STOPPED") if self.stopped else exc)
+            except SQLAlchemyError:
+                return failure(ai.Unavailable("USAGE_STORAGE_ERROR"))
             except Exception:
-                return {"blocked": True}
+                return failure(ai.Unavailable("INTERNAL_ERROR"))
             finally:
                 self.busy = False
 

@@ -25,17 +25,36 @@ async def lab(monkeypatch, tmp_path):
         assert req.url.host == "integrate.api.nvidia.com"
         assert body["model"] == ai.LIGHTNING and body["max_tokens"] == 256
         calls.append(json.loads(body["messages"][1]["content"]))
+        assert "requires_approval" in body["messages"][0]["content"]
+        if state.get("timeout"):
+            raise httpx.ReadTimeout(key)
+        if state.get("network"):
+            raise httpx.ConnectError(key)
+        if "raw" in state:
+            return httpx.Response(200, content=state["raw"])
+        if state["status"] != 200:
+            return httpx.Response(
+                state["status"], headers={"Retry-After": "17"}, json={"error": key}
+            )
         result = ai.mock("em chesthunav", "unknown", "romanized_telugu").model_dump()
         result.update(
             intent="casual", reply=state.get("reply", "Cheppu, enti sangathulu?")
         )
+        content = json.dumps(result)
+        if state.get("fence"):
+            content = "```json\n" + content + "\n```"
+        if state.get("invalid"):
+            content = "bad JSON " + key
         return httpx.Response(
             state["status"],
             json=dict(
                 model=ai.LIGHTNING,
                 usage=dict(prompt_tokens=10, completion_tokens=5, total_tokens=15),
                 choices=[
-                    dict(finish_reason="stop", message=dict(content=json.dumps(result)))
+                    dict(
+                        finish_reason=state.get("finish", "stop"),
+                        message=dict(content=content),
+                    )
                 ],
             ),
         )
@@ -130,7 +149,21 @@ async def test_guards(lab, case):
         state["reply"] = 123
     res = await c.post("playground/confirm", json=data)
     assert key not in res.text
-    assert res.status_code == 409 or res.json() == {"blocked": True}
+    if case in ("expired", "stop"):
+        assert res.status_code == 409
+    else:
+        assert (
+            res.json()["blocked"]
+            and res.json()["code"]
+            == {
+                "rate": "RATE_LIMITED",
+                "budget": "DAILY_LIMIT",
+                "unsafe": "QUALITY_CHECK_FAILED",
+                "malformed": "SCHEMA_VALIDATION_FAILED",
+            }[case]
+        )
+        if case == "malformed":
+            assert res.json()["field"] == "reply"
     assert len(calls) == int(case in ("rate", "unsafe", "malformed"))
     assert (await c.post("playground/confirm", json=data)).status_code == 409
 
@@ -141,4 +174,40 @@ async def test_local_replacement_has_provenance(lab):
     ticket = await prepare(c)
     result = (await c.post("playground/confirm", json=ticket)).json()
     assert result["reason"] and "Count me in" not in result["reply"]
+    assert result["metrics"]["total"] == 15 and len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    "settings,code",
+    [
+        ({"status": 401}, "AUTHENTICATION_FAILED"),
+        ({"status": 403}, "ACCESS_DENIED"),
+        ({"status": 400}, "REQUEST_REJECTED"),
+        ({"status": 429}, "RATE_LIMITED"),
+        ({"status": 503}, "PROVIDER_ERROR"),
+        ({"network": True}, "NETWORK_ERROR"),
+        ({"timeout": True}, "API_TIMEOUT"),
+        ({"invalid": True}, "INVALID_JSON"),
+        ({"raw": "invalid envelope"}, "INVALID_RESPONSE"),
+        ({"finish": "length"}, "OUTPUT_TRUNCATED"),
+    ],
+)
+async def test_diagnostics(lab, settings, code):
+    c, _, calls, state, key = lab
+    state.update(settings)
+    res = await c.post("playground/confirm", json=await prepare(c))
+    assert res.json()["code"] == code and len(calls) == 1
+    assert key not in res.text and "em chesthunav" not in res.text
+    if "status" in settings:
+        assert res.json()["http"] == settings["status"]
+    if code == "RATE_LIMITED":
+        assert res.json()["retry_after"] == 17
+        again = await c.post("playground/confirm", json=await prepare(c))
+        assert again.json()["code"] == "COOLDOWN" and len(calls) == 1
+
+
+async def test_fenced_json(lab):
+    c, _, calls, state, _ = lab
+    state["fence"] = True
+    result = (await c.post("playground/confirm", json=await prepare(c))).json()
     assert result["metrics"]["total"] == 15 and len(calls) == 1

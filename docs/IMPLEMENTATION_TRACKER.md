@@ -17,6 +17,10 @@ Current status supersedes historical entries below. Live results refer only to t
 | 11 | WhatsApp integration | BLOCKED | Eligibility and access outstanding |
 | 12 | Live deployment | BLOCKED | No hosting or public activation authorized |
 
+## Playground diagnostics · OFFLINE_VERIFIED
+
+203 backend tests passed with one pytest plugin warning. Frontend build, Vitest, Prettier, Ruff and the Chromium playground workflow passed. Restored explicit schema guidance for ordinary messages and validated single fenced JSON objects. Authentication, access, quota, provider throttling, timeouts, invalid output and policy holds now have separate diagnostic codes. No raw provider error bodies are displayed. Prior failed live attempts cannot be attributed retroactively. Live retest pending approval.
+
 ## Multilingual reply quality · stages 04, 05, 06 and 08
 
 - LIVE_VERIFIED (owner screenshots) — the previous playground produced provider responses. The samples showed wrong-language output, repetition and an unsupported recruitment commitment. This verifies connectivity only.
