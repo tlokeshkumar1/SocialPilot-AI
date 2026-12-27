@@ -206,6 +206,9 @@ def decode_reply(schema, content):
         ) from None
 
 
+COMPARISON_MODEL = "qwen/qwen3-next-80b-a3b-instruct"
+
+
 class Nim:
     def __init__(self, settings, transport=None):
         self.s = settings
@@ -214,10 +217,21 @@ class Nim:
         self.errors = 0
 
     async def infer(
-        self, data, reserve, *, single=False, ordinary=False, playground=False
+        self,
+        data,
+        reserve,
+        *,
+        single=False,
+        ordinary=False,
+        playground=False,
+        comparison=False,
     ):
         self.metrics = {}
         s = self.s
+        if comparison:
+            if not playground or s.nvidia_model != LIGHTNING:
+                raise Unavailable
+            s = s.model_copy(update={"nvidia_model": COMPARISON_MODEL})
         remaining = self.until - time.monotonic()
         if remaining > 0:
             raise Unavailable("COOLDOWN", wait=math.ceil(remaining))

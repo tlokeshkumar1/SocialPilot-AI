@@ -17,6 +17,12 @@ Current status supersedes historical entries below. Live results refer only to t
 | 11 | WhatsApp integration | BLOCKED | Eligibility and access outstanding |
 | 12 | Live deployment | BLOCKED | No hosting or public activation authorized |
 
+## Playground model comparison · Stages 4–6 · OFFLINE_VERIFIED
+
+Owner screenshots show Lightning mistook a Romanized Telugu question for an English typo and echoed a Hinglish greeting in English. The playground now offers Qwen3-Next Instruct for separate, explicitly approved comparison requests. Lightning remains the default. Telegram is unchanged.
+
+227 backend tests passed. Frontend build, Vitest, Ruff and Chromium including a mocked two-model comparison passed. Live Qwen access and comparative fluency remain IN_PROGRESS.
+
 ## Model-driven playground · Stages 4–6 · OFFLINE_VERIFIED
 
 This supersedes the earlier mandatory meal and family fact checks. NVIDIA playground requests now use the complete message, optional facts and user-selected language without local topic routing. Blank facts allow fictional everyday details in a clearly labeled sample. Each approval permits one attempt. Telegram delivery checks and offline templates remain separate.

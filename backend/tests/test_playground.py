@@ -23,7 +23,11 @@ async def lab(monkeypatch, tmp_path):
     def provider(req):
         body = json.loads(req.content)
         assert req.url.host == "integrate.api.nvidia.com"
-        assert body["model"] == ai.LIGHTNING and body["max_tokens"] == 256
+        state["model"] = body["model"]
+        assert (
+            body["model"] == state.get("expected", ai.LIGHTNING)
+            and body["max_tokens"] == 256
+        )
         state["system"] = body["messages"][0]["content"]
         calls.append(json.loads(body["messages"][1]["content"]))
         assert "requires_approval" in body["messages"][0]["content"]
@@ -49,7 +53,7 @@ async def lab(monkeypatch, tmp_path):
         return httpx.Response(
             state["status"],
             json=dict(
-                model=ai.LIGHTNING,
+                model=state.get("returned", body["model"]),
                 usage=dict(prompt_tokens=10, completion_tokens=5, total_tokens=15),
                 choices=[
                     dict(
@@ -273,3 +277,25 @@ async def test_dynamic_draft_without_facts(lab, message, monkeypatch):
     assert conversation.playground_prompt("match") in state["system"]
     assert (await c.post("playground/confirm", json=approval)).status_code == 409
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("mismatch", [False, True])
+async def test_model_bound_to_ticket(lab, mismatch):
+    c, runner, calls, state, _ = lab
+    state["expected"] = ai.COMPARISON_MODEL
+    if mismatch:
+        state["returned"] = ai.LIGHTNING
+    request = dict(message="thu kasia hoo", comparison=True)
+    assert (
+        await c.post("playground/prepare", json={**request, "model": "other"})
+    ).status_code == 422
+    preview = (await c.post("playground/prepare", json=request)).json()
+    assert preview["model"] == ai.COMPARISON_MODEL and not calls
+    approval = dict(ticket=preview["ticket"], approve=True)
+    response = (await c.post("playground/confirm", json=approval)).json()
+    if mismatch:
+        assert response["code"] == "MODEL_MISMATCH"
+    else:
+        assert response["model"] == ai.COMPARISON_MODEL
+    assert calls == [preview["payload"]] and "comparison" not in calls[0]
+    assert runner.nim.s.nvidia_model == ai.LIGHTNING

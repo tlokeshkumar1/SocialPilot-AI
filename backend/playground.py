@@ -37,7 +37,7 @@ FAILURES = {
     "EMPTY_RESPONSE": "The model returned no usable content.",
     "INCOMPLETE_RESPONSE": "The model stopped without a complete result.",
     "OUTPUT_TRUNCATED": "The response reached its output limit. Shorten the input or requested reply.",
-    "MODEL_MISMATCH": "The returned model identity did not match Lightning.",
+    "MODEL_MISMATCH": "The returned model identity did not match the approved model.",
     "INVALID_USAGE": "The provider token counts were missing or inconsistent.",
     "SCHEMA_VALIDATION_FAILED": "The model output did not match the expected fields.",
     "QUALITY_CHECK_FAILED": "The reply failed validation or safety checks and was withheld.",
@@ -61,6 +61,7 @@ def failure(exc):
 
 class Prompt(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    comparison: bool = False
     message: str = Field(min_length=1, max_length=700)
     language: Literal[
         "match", "english", "telugu", "hindi", "hinglish", "romanized_telugu"
@@ -132,6 +133,7 @@ class Lab:
             playground=dict(
                 live=self.live,
                 model=ai.LIGHTNING,
+                alternative=ai.COMPARISON_MODEL,
                 stopped=self.stopped,
                 attempts=attempts,
                 tokens=tokens,
@@ -148,7 +150,10 @@ class Lab:
         async def prepare(data: Prompt):
             if self.stopped or self.busy:
                 raise HTTPException(409)
-            payload = data.model_dump()
+            if data.comparison and not self.nim:
+                raise HTTPException(422)
+            payload = data.model_dump(exclude={"comparison"})
+            model = ai.COMPARISON_MODEL if data.comparison else ai.LIGHTNING
             if not data.owner_facts:
                 payload.pop("owner_facts")
             raw = json.dumps(payload, ensure_ascii=False)
@@ -157,8 +162,9 @@ class Lab:
             ):
                 raise HTTPException(422)
             ticket = secrets.token_urlsafe()
-            self.pending = (ticket, time.monotonic() + 90, payload)
+            self.pending = (ticket, time.monotonic() + 90, (model, payload))
             return dict(
+                model=model,
                 ticket=ticket,
                 payload=payload,
                 target=conversation.SCRIPTS[data.language],
@@ -173,12 +179,13 @@ class Lab:
                 or data.ticket != self.pending[0]
             ):
                 raise HTTPException(409)
-            _, expiry, payload = self.pending
+            _, expiry, approved = self.pending
             self.pending = None
             if not data.approve:
                 return {"cancelled": True}
             if time.monotonic() > expiry:
                 raise HTTPException(409)
+            model, payload = approved
             self.busy = True
             day = db.today()
             limit = ai.cfg.nvidia_daily_request_limit
@@ -197,7 +204,12 @@ class Lab:
                 nim = self.nim
                 if nim:
                     out, tokens = await nim.infer(
-                        payload, reserve, ordinary=True, single=True, playground=True
+                        payload,
+                        reserve,
+                        ordinary=True,
+                        single=True,
+                        playground=True,
+                        comparison=model == ai.COMPARISON_MODEL,
                     )
                     if self.live:
                         await db.count(day, limit, tokens)
@@ -223,6 +235,7 @@ class Lab:
                 # This isolated lab exposes the actual draft for evaluation only.
                 # Delivery continues to apply the stricter policy in Selective.
                 return dict(
+                    model=model,
                     reason=reason,
                     reply=out.reply,
                     language=out.language,

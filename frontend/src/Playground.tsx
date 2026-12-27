@@ -2,17 +2,21 @@ import { useState } from "react";
 export type Lab = {
   live: boolean;
   model: string;
+  alternative: string;
   stopped: boolean;
   attempts: number;
   tokens: number;
   limit: number;
 };
 type Review = {
+  model: string;
   target: string;
   ticket: string;
   payload: Record<string, string>;
 };
 type Result = {
+  hadFacts: boolean;
+  model: string;
   reason?: string;
   reply: string;
   language: string;
@@ -34,6 +38,8 @@ export function Playground({
   request: (path: string, body: unknown) => Promise<any>;
   refresh: () => Promise<unknown>;
 }) {
+  const [comparison, choose] = useState(false);
+  const [baseline, remember] = useState<Result>();
   const [message, setMessage] = useState(""),
     [facts, setFacts] = useState(""),
     [previous, context] = useState(""),
@@ -50,12 +56,20 @@ export function Playground({
     try {
       if (!preview) {
         const proposal = await request("playground/prepare", {
+          comparison,
           message,
           previous,
           owner_facts: facts,
           instructions,
           language,
         });
+        if (
+          result &&
+          !result.hadFacts &&
+          result.model !== proposal.model &&
+          !facts
+        )
+          remember(result);
         show(undefined);
         review(proposal);
       } else {
@@ -81,7 +95,10 @@ export function Playground({
                 : "") +
               " No automatic retry.",
           );
-        } else if (r.reply) show(r);
+        } else if (r.reply) {
+          show({ ...r, hadFacts: !!facts });
+          if (facts) remember(undefined);
+        }
         review(undefined);
       }
     } catch {
@@ -122,7 +139,9 @@ export function Playground({
       <h1>Conversation playground</h1>
       <p>
         {lab.live
-          ? lab.model
+          ? comparison
+            ? lab.alternative
+            : lab.model
           : "No network inference. Style and context are previewed only."}{" "}
         · Telegram disconnected
       </p>
@@ -139,6 +158,7 @@ export function Playground({
           <h2>
             {lab.live ? "Review one NVIDIA request" : "Review local simulation"}
           </h2>
+          {lab.live && <p>Model · {preview.model}</p>}
           <p>Language guide · {preview.target}</p>
           {Object.entries(preview.payload).map(
             ([k, v]) =>
@@ -175,6 +195,19 @@ export function Playground({
       ) : (
         <article>
           <h2>Incoming message</h2>
+          {lab.live && (
+            <label>
+              Model for this request
+              <select
+                disabled={busy}
+                value={comparison ? "alternative" : "default"}
+                onChange={(e) => choose(e.target.value === "alternative")}
+              >
+                <option value="default">{lab.model}</option>
+                <option value="alternative">{lab.alternative}</option>
+              </select>
+            </label>
+          )}
           <p>
             Use synthetic text. Keep credentials and private chats out of the
             playground.
@@ -183,14 +216,25 @@ export function Playground({
             Message
             <textarea
               value={message}
-              onChange={(e) => setMessage(e.target.value)}
+              onChange={(e) => {
+                remember(undefined);
+                show(undefined);
+                setMessage(e.target.value);
+              }}
               maxLength={700}
               placeholder="Type a message in Telugu, English, Hindi or a mix…"
             />
           </label>
           <label>
             Reply language
-            <select value={language} onChange={(e) => lang(e.target.value)}>
+            <select
+              value={language}
+              onChange={(e) => {
+                remember(undefined);
+                show(undefined);
+                lang(e.target.value);
+              }}
+            >
               {[
                 "match",
                 "english",
@@ -211,7 +255,11 @@ export function Playground({
               value={instructions}
               maxLength={360}
               placeholder="Friendly and concise"
-              onChange={(e) => style(e.target.value)}
+              onChange={(e) => {
+                remember(undefined);
+                show(undefined);
+                style(e.target.value);
+              }}
             />
           </label>
           {lab.live && (
@@ -220,7 +268,11 @@ export function Playground({
               <textarea
                 maxLength={180}
                 value={facts}
-                onChange={(e) => setFacts(e.target.value)}
+                onChange={(e) => {
+                  remember(undefined);
+                  show(undefined);
+                  setFacts(e.target.value);
+                }}
                 placeholder="Leave blank for a fictional sample, or add details for this turn."
               />
             </label>
@@ -230,7 +282,11 @@ export function Playground({
             <textarea
               maxLength={360}
               value={previous}
-              onChange={(e) => context(e.target.value)}
+              onChange={(e) => {
+                remember(undefined);
+                show(undefined);
+                context(e.target.value);
+              }}
               placeholder="Empty by default. No automatic history."
             />
           </label>
@@ -250,6 +306,7 @@ export function Playground({
                 style("");
                 context("");
                 show(undefined);
+                remember(undefined);
                 notice("");
               }}
             >
@@ -261,7 +318,17 @@ export function Playground({
       {error && <article role="alert">{error}</article>}
       {result && (
         <article aria-live="polite">
-          <h2>{lab.live ? "Lightning draft" : "Offline template"}</h2>
+          {lab.live && baseline && baseline.model !== result.model && (
+            <section>
+              <h3>Previous sample · {baseline.model}</h3>
+              <p>{baseline.reply}</p>
+              <small>
+                {baseline.metrics.latency_ms} ms · {baseline.metrics.total}{" "}
+                tokens
+              </small>
+            </section>
+          )}
+          <h2>{lab.live ? result.model + " draft" : "Offline template"}</h2>
           {lab.live && (
             <p>
               Fictional sample · Personal details may be invented. Telegram is
@@ -289,6 +356,7 @@ export function Playground({
             className="soft"
             disabled={!!result.reason}
             onClick={() => {
+              remember(undefined);
               context(
                 (
                   "Incoming: " +

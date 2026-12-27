@@ -141,9 +141,15 @@ Stop any existing pilot separately. The playground runs on its own loopback port
 
 Open http://127.0.0.1:18949 and sign in with the temporary password you entered in the terminal. NVIDIA mode requires a fresh dedicated key at the hidden terminal prompt. Keep the global provider mock, automation off and dry-run on. No Telegram token is required. Do not enter credentials or real private conversations as test text.
 
-Choose a reply language or match the message. Try a synthetic check-in with optional style instructions. Context starts empty. Use last exchange as context copies a shortened pair into the editable context box. Review the exact user fields before confirming one request within 90 seconds. The model also receives the application system prompt and JSON schema. Each live approval permits one Lightning attempt, no automatic retry, with a 256 output-token cap. Blocked or invalid responses can still consume an attempt. The shared daily counter resets at midnight UTC. Only validated outputs contribute to displayed token totals.
+Choose a reply language or match the message. Try a synthetic check-in with optional style instructions. Context starts empty. Use last exchange as context copies a shortened pair into the editable context box. Review the exact user fields before confirming one request within 90 seconds. The model also receives the application system prompt and JSON schema. Each live approval permits one attempt on the reviewed model, no automatic retry, with a 256 output-token cap. Blocked or invalid responses can still consume an attempt. The shared daily counter resets at midnight UTC. Only validated outputs contribute to displayed token totals.
 
 Use End session then Ctrl+C. Requests in flight cannot be recalled. The runner keeps the key and pending text in process memory. Only aggregate live usage goes to the backend database. No send or polling endpoints are mounted. No conversation history is loaded from Telegram. Mock responses are templates and cannot demonstrate live model quality.
+
+### Comparing models in NVIDIA mode
+
+Lightning remains the default. For a comparison, leave optional facts blank, approve one sample, then switch **Model for this request** to `qwen/qwen3-next-80b-a3b-instruct` without editing other fields. Review and approve again. Both drafts and their usage appear together. Editing the input clears the comparison. The second request shares the same quota and cooldown. Availability and output format depend on the endpoint. There is no automatic fallback.
+
+Try short transliterated messages, compound questions and an English control. Compare whether the response answers each part, keeps the language and script, and avoids invented commitments. One pair costs two attempts. Use only synthetic messages. The model choice does not affect Telegram.
 
 ### Multilingual reply review
 
@@ -151,4 +157,4 @@ Select match for automatic routing or explicitly choose Telugu (తెలుగ�
 
 In NVIDIA mode, **Optional facts for this reply** can stay empty for any message. The model may invent everyday details for a fictional sample. Supply details to constrain the draft and verify them yourself. For example, for a meal question, supply “I just finished lunch.” Review the facts before approving. This field clears after a confirmed request returns. Optional context is separate. Clear it if you do not want to include it again.
 
-The playground displays original validated Lightning drafts, without replacing them with templates. A review warning can accompany a possible claim, unsupported language, repeated question or commitment. Flagged drafts cannot be copied into context with the reuse button. Invalid, unsafe or malformed output can still be withheld. No automatic retry or Telegram delivery occurs. The offline simulator uses labeled templates. Telegram keeps independent delivery checks and requires manual review for personal topics. Language and safety heuristics can miss mistakes.
+The playground displays original validated model drafts, without replacing them with templates. A review warning can accompany a possible claim, unsupported language, repeated question or commitment. Flagged drafts cannot be copied into context with the reuse button. Invalid, unsafe or malformed output can still be withheld. No automatic retry or Telegram delivery occurs. The offline simulator uses labeled templates. Telegram keeps independent delivery checks and requires manual review for personal topics. Language and safety heuristics can miss mistakes.
