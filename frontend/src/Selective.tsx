@@ -14,6 +14,8 @@ const defaults = {
 };
 type Rule = typeof defaults;
 export type Profile = {
+  safety?: boolean;
+  checks?: number;
   stopped: boolean;
   attempted: boolean;
   tester: string;
@@ -66,6 +68,32 @@ export function Selective({
       );
     }
   }
+  if (p.safety)
+    return (
+      <main className="selective">
+        <header>
+          <b>Telegram · read-only check</b>
+          <button
+            className="stop"
+            disabled={p.stopped}
+            onClick={() => run("automation/emergency-stop")}
+          >
+            Emergency stop
+          </button>
+        </header>
+        <article>
+          <h2 role="status">{status}</h2>
+          <p>Successful checks · {p.checks}</p>
+          <p>
+            No message polling, NVIDIA requests or sending.{" "}
+            {p.stopped
+              ? "Close the terminal with Ctrl+C."
+              : "Checks run every five seconds for up to five minutes."}
+          </p>
+          {notice && <p>{notice}</p>}
+        </article>
+      </main>
+    );
   return (
     <main className="selective">
       <header>

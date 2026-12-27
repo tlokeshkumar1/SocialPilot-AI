@@ -55,3 +55,12 @@ Press Emergency stop, verify Stopped and close with Ctrl+C. Disconnect the bot. 
 ## Reproducing local checks
 
 Run `python -m pytest -q` and `ruff check .` from backend. With the frontend built and Playwright Chromium installed, set PYTHONPATH to the backend directory and run tests/browser.py, tests/rehearsal_browser.py, tests/polling_browser.py and tests/selective_browser.py. Use npm test and npm run build from frontend. Android checks use npm run check and offline Expo export from mobile.
+
+## Read-only emergency stop and revocation checks
+
+Stop all receivers first. Update the checkout and rebuild the frontend. From backend run `.\.venv\Scripts\python.exe selective.py --safety-check` with the existing encrypted live pilot profile. The check pins the stored connection and owner. It refuses unresolved sends. Enter the displayed approval only for an authorized run. Sign-in starts a five-minute monitor. Its only Telegram calls are getMe, getWebhookInfo and getBusinessConnection. No updates are consumed and no model or send routes are enabled.
+
+1. In the first run wait for Reply permission verified. Click Emergency stop. Verify Stopped and an unchanged check count after ten seconds. Close with Ctrl+C.
+2. In a separately approved run wait for a successful check. Remove reply permission for the same bot in Telegram. The monitor must stop. Record explicit confirmation only if Telegram reports disabled access or a false reply right on the same owner and connection. Missing rights, API errors or mismatched identities halt the check but leave revocation unverified. Keep access disabled and close the process.
+
+These checks exercise the dashboard stop and permission path without an in-flight send. They do not demonstrate cancellation of an already submitted request. Keep the one-contact and one-attempt limits until evidence is reviewed.

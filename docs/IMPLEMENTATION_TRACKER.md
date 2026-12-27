@@ -17,6 +17,10 @@ Current status supersedes historical entries below. Live results refer only to t
 | 11 | WhatsApp integration | BLOCKED | Eligibility and access outstanding |
 | 12 | Live deployment | BLOCKED | No hosting or public activation authorized |
 
+## Read-only safety checks · Stage 8 · OFFLINE_VERIFIED
+
+[Read-only monitor](SELECTIVE.md#read-only-emergency-stop-and-revocation-checks) uses the existing pinned profile. Dashboard stop, loss of reply rights and wrong owner passed with mock transports. The existing 241 backend tests and three new checks passed separately. Frontend build, Vitest, Ruff and Chromium stop flow passed. Live stop and revocation remain unverified. No expansion to additional contacts.
+
 ## 2026-12-27 · One automatic Telegram greeting · LIVE_VERIFIED
 
 Owner screenshots show one AI-labeled automatic greeting delivered to the pinned tester. The dashboard received the follow-up and enforced the single-inference session limit. Continuous replies remain unverified. Verify emergency stop and permission revocation separately on this same contact before expansion.

@@ -9,13 +9,20 @@ from pathlib import Path
 import uvicorn
 
 from app.polling import Halt
+from app.safety_check import SafetyCheck
 from app.selective import Profile, Selective
 from receive import dashboard, hidden
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument(
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
+        "--safety-check",
+        action="store_true",
+        help="Read-only Telegram permission checks for five minutes",
+    )
+    modes.add_argument(
         "--pilot",
         action="store_true",
         help="Real Telegram and NVIDIA, one inference and one reply maximum",
@@ -28,7 +35,15 @@ def main():
     logging.disable(logging.CRITICAL)
     root = Path.home() / ".socialpilot"
     root.mkdir(mode=0o700, exist_ok=True)
-    path = root / ("pilot.db" if args.pilot else "simulation.db")
+    path = root / ("pilot.db" if args.pilot or args.safety_check else "simulation.db")
+    if args.safety_check:
+        if not path.exists():
+            raise Halt("Existing pilot profile required")
+        print(
+            "On login, check Telegram permissions only. No message polling, inference or sending."
+        )
+        if input("Type APPROVE READ ONLY CHECK: ") != "APPROVE READ ONLY CHECK":
+            return
     if args.pilot:
         print(
             "One consenting private chat only. Polling acknowledges updates. One ordinary message and optional history may go to NVIDIA. Auto reply can send one REAL disclosed reply within five minutes."
@@ -67,11 +82,17 @@ def main():
             )
     store = Profile(path, secret, initial)
     try:
-        receiver = Selective(store, live=args.pilot)
+        receiver = (
+            SafetyCheck(store)
+            if args.safety_check
+            else Selective(store, live=args.pilot)
+        )
         password = hidden("Temporary dashboard password (12+ characters): ")
         if len(password) < 12 or password == secret:
             raise Halt("Use a separate password")
-        print("Open http://127.0.0.1:18946 · initially stopped · Ctrl+C closes")
+        print(
+            "Open http://127.0.0.1:18946 · check starts on login in safety mode · Ctrl+C closes"
+        )
         uvicorn.run(
             dashboard(receiver, password),
             host="127.0.0.1",
