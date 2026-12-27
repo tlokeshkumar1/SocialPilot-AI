@@ -28,6 +28,14 @@ Create a strong unique profile passphrase (16+ characters) and a different tempo
 4. Draft only never dispatches. Manual approval allows editing and one confirmation. Auto reply holds advertising, unknown intent, low confidence or model-requested review. Discard a held suggestion or reply personally. Disabled, excluded and paused contacts cannot trigger inference. Rule changes discard pending work and memory. Timers and message high-water marks survive changes.
 5. Select working hours in India time, including overnight ranges. Equal hours close the window. Memory defaults to zero and stores up to three successful exchanges truncated to 90 characters per side. Templates simulate language and classification. Actual style adherence needs model validation.
 
+## One-contact rehearsal
+
+From backend, run `python -m pytest -q tests/test_selective.py -k during_takeover`. This uses temporary profiles and mock transports. It exercises the pilot's three-second delay, including stop, loss of reply rights, owner takeover, exclusion and expiry. The uninterrupted case must send exactly one AI-labeled mock reply.
+
+For an explicitly approved live run, use a consenting tester and a synthetic question such as “Could we discuss a Python developer vacancy?” Keep memory at zero. The tester should wait until polling starts. The model may require review, even for this question. Do not force delivery or retry a held draft. Personal check-ins and casual messages are deliberately held. The playground's fictional samples are never used here.
+
+Record only the outcome, attempt counts, disclosure and tester confirmation. Stop and disconnect after the run. Do not record IDs, tokens or private messages in the tracker.
+
 ## Limited live gate
 
 No public deployment. No live authorization is implied. Only after approval for one bounded test, use the existing backend directory and run `.\.venv\Scripts\python.exe selective.py --pilot`. This is an explicit real-provider exception to the ordinary mock defaults. Do not run any other poller. Check the dedicated bot, Secretary Mode and its single selected chat manually. Telegram polling advances queued updates and sets allowed update types. Existing webhooks block startup.

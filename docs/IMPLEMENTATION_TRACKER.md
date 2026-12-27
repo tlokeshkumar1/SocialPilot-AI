@@ -17,6 +17,14 @@ Current status supersedes historical entries below. Live results refer only to t
 | 11 | WhatsApp integration | BLOCKED | Eligibility and access outstanding |
 | 12 | Live deployment | BLOCKED | No hosting or public activation authorized |
 
+## One-contact automatic pilot · Stages 5 and 8 · OFFLINE_VERIFIED
+
+Owner reports satisfactory playground replies. This is qualitative feedback. The pilot uses independent delivery checks and holds casual personal replies.
+
+Six mocked pilot tests covered the three-second takeover window. Stop, permission loss, owner takeover, exclusion and expiry prevented dispatch. The uninterrupted case produced one disclosed reply to the pinned chat. The other 229 backend tests passed separately. Ruff, frontend build, Vitest and selective browser simulation passed.
+
+Next gate is explicit approval for the [one-contact pilot](SELECTIVE.md#limited-live-gate). No live automatic send was attempted. Live stop and revocation checks remain required before expansion.
+
 ## Incoming language and interpretation · Stages 4–6 · OFFLINE_VERIFIED
 
 Supersedes the comparison option below. Two owner-reported HTTP 410 responses prevented Qwen evaluation. Removed the option and added a specific endpoint error. Explicit Romanized Telugu and Hinglish input modes request native-script reconstruction, English meaning and a separate reply in one Lightning call. Auto is unchanged. Telegram remains independent.

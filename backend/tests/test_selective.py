@@ -411,3 +411,54 @@ async def test_no_automated_commitment(lab):
     await lab.batch(lab.msg(text="Python job opening"))
     card = lab.rx.cards["22"]
     assert not lab.sent and not card["reply"] and card["state"] == "review required"
+
+
+@pytest.mark.parametrize(
+    "action", ["stop", "revoke", "takeover", "exclude", "expire", "deliver"]
+)
+async def test_pilot_during_takeover_window(tmp_path, monkeypatch, action):
+    """Exercise the real pilot delay and permission refresh on mock transports."""
+    engine = create_async_engine("sqlite+aiosqlite:///" + str(tmp_path / "usage"))
+    monkeypatch.setattr(db, "engine", engine)
+    f = Lab(tmp_path / "profile", True)
+    try:
+        f.set()
+        await f.batch(
+            f.msg(text="Could we discuss a Python developer vacancy?"), wait=False
+        )
+        jobs = list(f.rx.jobs)
+        async with asyncio.timeout(5):
+            while f.rx.cards["22"]["state"] != "waiting for takeover":
+                assert not all(job.done() for job in jobs), f.rx.cards["22"]["state"]
+                await asyncio.sleep(0.01)
+        assert len(f.inputs) == 1 and not f.sent
+        if action == "stop":
+            f.rx.stop()
+        elif action == "revoke":
+            f.connection["rights"]["can_reply"] = False
+        elif action == "takeover":
+            owner = f.msg(2, mid=6)
+            owner["business_message"]["from"]["id"] = 11
+            await f.batch(owner, wait=False)
+        elif action == "exclude":
+            f.set(excluded=True)
+        elif action == "expire":
+            f.rx.deadline = time.time() - 1
+        for job in jobs:
+            try:
+                await job
+            except asyncio.CancelledError:
+                assert action == "stop"
+        assert len(f.inputs) == 1
+        if action == "deliver":
+            assert len(f.sent) == 1 and f.sent[0]["chat_id"] == 22
+            assert f.sent[0]["text"].startswith(LABEL)
+        else:
+            assert not f.sent and not f.rx.s["uncertain"]
+        if action in ("stop", "revoke"):
+            assert f.rx.stopped and f.rx.s["stop"]
+        if action == "takeover":
+            assert f.rx.rule("22").mode == "Paused"
+    finally:
+        f.profile.conn.close()
+        await engine.dispose()
