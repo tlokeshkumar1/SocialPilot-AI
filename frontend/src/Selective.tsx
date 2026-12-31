@@ -59,10 +59,13 @@ export function Selective({
   const [id, set] = useState(p.tester),
     [notice, show] = useState("");
   const r = p.rules[id] ?? defaults;
+  const [saving, setSaving] = useState(false);
   const [editedRevision, markEdited] = useState<number>();
+  const [version, resetForm] = useState(0);
   const dirty = p.live && p.stopped && editedRevision === p.revision;
   const locked = p.live && !p.stopped;
   async function run(path: string, body: unknown = {}) {
+    if (path === "selective/rule") setSaving(true);
     show("");
     try {
       await request(path, body);
@@ -72,9 +75,11 @@ export function Selective({
     } catch {
       show(
         path === "selective/rule"
-          ? "Rule change unconfirmed. Check the saved rule before starting a pilot."
+          ? "Save unconfirmed. Check the saved profile above. Check names, remove links from public facts and use only the GitHub username. Refresh if the rule changed elsewhere."
           : "Action unconfirmed. Refresh the status before continuing. Never retry an uncertain send.",
       );
+    } finally {
+      if (path === "selective/rule") setSaving(false);
     }
   }
   if (p.safety)
@@ -162,11 +167,33 @@ export function Selective({
           </p>
         )}
         {dirty && (
-          <p role="alert">Unsaved changes. Click Save rule before starting.</p>
+          <div role="alert">
+            <p>
+              Unsaved changes. Save before starting. Saving clears pending
+              replies and memory for this contact.
+            </p>
+            <button type="submit" form="contact-rule" disabled={saving}>
+              {saving ? "Saving…" : "Save changes"}
+            </button>
+            <button
+              type="button"
+              className="soft"
+              disabled={saving}
+              onClick={() => {
+                if (confirm("Discard unsaved contact changes?")) {
+                  markEdited(undefined);
+                  show("");
+                  resetForm((n) => n + 1);
+                }
+              }}
+            >
+              Discard changes
+            </button>
+          </div>
         )}
         {p.stopped && (
           <button
-            disabled={dirty || !!p.uncertain.length}
+            disabled={saving || dirty || !!p.uncertain.length}
             onClick={() => {
               if (
                 !p.live ||
@@ -234,7 +261,8 @@ export function Selective({
             </button>
           ))}
           <form
-            key={id + "-" + p.revision + "-" + locked}
+            id="contact-rule"
+            key={id + "-" + p.revision + "-" + locked + "-" + version}
             onChange={() => {
               if (p.live && p.stopped) {
                 markEdited(p.revision);
@@ -252,6 +280,27 @@ export function Selective({
               ) {
                 show("Stop polling before editing this rule.");
                 return;
+              }
+              const github = e.currentTarget.elements.namedItem(
+                "github",
+              ) as HTMLInputElement | null;
+              if (github && !locked) {
+                const value = github.value.trim();
+                const match =
+                  /^(?:https:\/\/(?:www\.)?github\.com\/|@)?([a-z0-9][a-z0-9-]{0,38})\/?$/i.exec(
+                    value,
+                  );
+                if (
+                  value &&
+                  (!match || match[1].endsWith("-") || match[1].includes("--"))
+                ) {
+                  github.setCustomValidity(
+                    "Use a GitHub username or a profile URL without a repository path.",
+                  );
+                  github.reportValidity();
+                  return;
+                }
+                form.set("github", match?.[1] ?? "");
               }
               const rule = Object.fromEntries(
                 Object.entries(defaults).map(([key, val]) => [
@@ -382,8 +431,9 @@ export function Selective({
                   Shareable GitHub username
                   <input
                     name="github"
-                    maxLength={39}
-                    placeholder="Username only"
+                    maxLength={80}
+                    onInput={(e) => e.currentTarget.setCustomValidity("")}
+                    placeholder="Username or GitHub profile URL"
                     defaultValue={r.github ?? ""}
                   />
                 </label>
@@ -432,7 +482,8 @@ export function Selective({
               />{" "}
               Include weekends
             </label>
-            <button>Save rule</button>
+            <button disabled={saving}>Save rule</button>
+            {notice && <p role="status">{notice}</p>}
             {dirty && <small>Save your changes before starting polling.</small>}
             <small>
               Saving clears pending replies and memory for this contact.
