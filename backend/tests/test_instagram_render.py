@@ -74,7 +74,52 @@ async def test_delivery_diagnostics(monkeypatch, capsys):
         assert (await c.post(PATH, content=b"x" * 1048577)).status_code == 413
     assert capsys.readouterr().out.splitlines() == [
         "Instagram POST 403 signature_missing",
-        "Instagram POST 403 signature_mismatch",
+        "Instagram POST 403 signature_scheme",
         "Instagram POST 400 invalid_signed_payload",
         "Instagram POST 413 body_too_large",
     ]
+
+
+@pytest.mark.asyncio
+async def test_raw_signature_formats(monkeypatch, capsys):
+    import hashlib
+
+    monkeypatch.setenv("VERIFY_TOKEN", "a" * 32)
+    monkeypatch.setenv("META_APP_SECRET", "test-key")
+    body = '{"object":"instagram", "entry":[{"changes":[{"field":"messages","value":{"message":{"text":"తెలుగు"}}}]}]}'.encode()
+    sig = "sha256=" + hmac.new(b"test-key", body, hashlib.sha256).hexdigest()
+    name = "X-Hub-Signature-256"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app()), base_url="https://test"
+    ) as c:
+        for value in (sig, "sha256=" + sig[7:].upper()):
+            assert (
+                await c.post(PATH, content=body, headers={name: value})
+            ).status_code == 200
+        for headers in [
+            [(name, sig), (name, sig)],
+            [(name, sig + "," + sig)],
+            [(name, sig[:-1])],
+            [(name, "sha256=" + "g" * 64)],
+        ]:
+            assert (
+                await c.post(PATH, content=body, headers=headers)
+            ).status_code == 403
+        for data in (body + b" ", body.replace(b", ", b",")):
+            assert (
+                await c.post(
+                    PATH,
+                    content=data,
+                    headers={
+                        name: sig,
+                        "Content-Type": "application/json",
+                        "Content-Encoding": "secret-marker",
+                    },
+                )
+            ).status_code == 403
+    out = capsys.readouterr().out
+    assert out.count("signature_multiple") == 2
+    assert out.count("signature_format") == 2
+    assert out.count("signature_mismatch valid_format encoding=other media=json") == 2
+    assert out.count("changes-format messages: 1") == 2
+    assert all(x not in out for x in (sig, "test-key", "తెలుగు", "secret-marker"))

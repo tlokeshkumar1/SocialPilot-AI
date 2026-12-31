@@ -18,6 +18,13 @@ from fastapi.responses import PlainTextResponse
 PATH = "/api/v1/webhooks/instagram"
 
 
+def incoming(item):
+    message = item.get("message")
+    return isinstance(message, dict) and not (
+        message.get("is_echo") or message.get("is_self")
+    )
+
+
 def callback_app(token, signing_secret=None):
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
 
@@ -44,14 +51,25 @@ def callback_app(token, signing_secret=None):
                 if len(body) + len(chunk) > 1048576:
                     raise HTTPException(413)
                 body.extend(chunk)
-            expected = (
-                "sha256="
-                + hmac.new(signing_secret.encode(), body, "sha256").hexdigest()
-            )
-            if not hmac.compare_digest(
-                expected.encode(),
-                request.headers.get("x-hub-signature-256", "").encode(),
-            ):
+            values = request.headers.getlist("x-hub-signature-256")
+            if not values or values == [""]:
+                failure = "signature_missing"
+            elif len(values) != 1 or "," in values[0]:
+                failure = "signature_multiple"
+            elif not values[0].startswith("sha256="):
+                failure = "signature_scheme"
+            elif not re.fullmatch(r"sha256=[0-9a-fA-F]{64}", values[0]):
+                failure = "signature_format"
+            else:
+                supplied = bytes.fromhex(values[0][7:])
+                expected = hmac.digest(signing_secret.encode(), body, "sha256")
+                failure = (
+                    None
+                    if hmac.compare_digest(expected, supplied)
+                    else "signature_mismatch"
+                )
+            if failure:
+                request.state.signature_failure = failure
                 raise HTTPException(403)
             try:
                 event = json.loads(body)
@@ -59,14 +77,22 @@ def callback_app(token, signing_secret=None):
                     event.get("entry"), list
                 ):
                     raise ValueError
-                count = sum(
-                    1
-                    for entry in event["entry"]
-                    for item in entry.get("messaging", [])
-                    if isinstance(item.get("message"), dict)
-                    and not item["message"].get("is_echo")
-                    and not item["message"].get("is_self")
-                )
+                count = 0
+                changes = 0
+                for entry in event["entry"]:
+                    for item in entry.get("messaging", []):
+                        if incoming(item):
+                            count += 1
+                    for change in entry.get("changes", []):
+                        if change.get("field") == "messages" and incoming(
+                            change.get("value", {})
+                        ):
+                            changes += 1
+                if changes:
+                    print(
+                        f"Signed Instagram changes-format messages: {changes}",
+                        flush=True,
+                    )
             except (ValueError, TypeError, AttributeError, RecursionError):
                 raise HTTPException(400) from None
             print(

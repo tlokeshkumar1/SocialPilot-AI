@@ -18,7 +18,6 @@ def create_app():
     async def trace_delivery(request, call_next):
         if request.method != "POST" or request.url.path != PATH:
             return await call_next(request)
-        signed = bool(request.headers.get("x-hub-signature-256"))
         try:
             response = await call_next(request)
         except Exception:
@@ -26,10 +25,22 @@ def create_app():
             raise
         reason = {
             200: "accepted",
-            403: "signature_mismatch" if signed else "signature_missing",
+            403: getattr(request.state, "signature_failure", "forbidden"),
             400: "invalid_signed_payload",
             413: "body_too_large",
         }.get(response.status_code, "other")
+        if reason == "signature_mismatch":
+            # Only fixed labels. Never log user-controlled header values.
+            encoding = request.headers.get("content-encoding", "identity").lower()
+            if encoding not in {"identity", "gzip", "br", "deflate"}:
+                encoding = "other"
+            media = (
+                "json"
+                if request.headers.get("content-type", "").split(";")[0].strip().lower()
+                == "application/json"
+                else "other"
+            )
+            reason += f" valid_format encoding={encoding} media={media}"
         print(f"Instagram POST {response.status_code} {reason}", flush=True)
         return response
 
