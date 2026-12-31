@@ -249,6 +249,7 @@ async def test_hooks(api, monkeypatch):
     await api.post(
         "rules", json={"platforms": ["telegram", "instagram"], "unknown": True}
     )
+    await api.post("contacts/instagram:3", json={"mode": "DRAFT_ONLY"})
     tg = {
         "update_id": 3,
         "message": {
@@ -265,6 +266,7 @@ async def test_hooks(api, monkeypatch):
                     "id": "42",
                     "messaging": [
                         {
+                            "timestamp": int(time.time() * 1000),
                             "sender": {"id": "3"},
                             "recipient": {"id": "42"},
                             "message": {"mid": "e", "text": "hello"},
@@ -959,6 +961,7 @@ async def test_instagram_lifecycle(api, tmp_path, monkeypatch):
 
     def handler(req):
         data = {
+            "/v23.0/55/subscribed_apps": {"success": True},
             "/oauth/access_token": {"user_id": "55", "access_token": "short"},
             "/access_token": {"access_token": token, "expires_in": 50000},
             "/me": {"user_id": "55", "account_type": "BUSINESS"},
@@ -986,6 +989,13 @@ async def test_instagram_lifecycle(api, tmp_path, monkeypatch):
             await api.post("setup/instagram/callback", json=body)
         ).status_code == 403
     assert vault.get("instagram_access_token") == token
+    monkeypatch.setattr(ai.cfg, "instagram_graph_version", "v23.0")
+    response = await api.post("setup/instagram/subscribe")
+    assert response.json() == {
+        "mode": "mock",
+        "fields": ["messages"],
+        "delivery": "disabled",
+    }
     assert (await api.post("setup/instagram/renew")).status_code == 200
     assert vault.get("instagram_access_token") == token + "2"
     assert (await api.post("setup/instagram/revoke")).status_code == 200
@@ -1045,3 +1055,220 @@ async def test_private_local_key_check(monkeypatch, capsys):
     probe.synthetic.assert_not_called()
     output = capsys.readouterr()
     assert "discarded" in output.out and key not in output.out + output.err
+
+
+async def test_instagram_personal_is_ineligible(monkeypatch):
+    put = Mock()
+    monkeypatch.setattr(a.ig.vault, "put", put)
+
+    def handler(request):
+        assert request.url.path == "/me"
+        return httpx.Response(200, json={"user_id": "42", "account_type": "PERSONAL"})
+
+    client = a.ig.ReceiveOnly(lambda: httpx.MockTransport(handler))
+    with pytest.raises(a.HTTPException) as exc:
+        await client.validate("test", "42")
+    assert exc.value.status_code == 403
+    put.assert_not_called()
+
+
+async def test_instagram_signed_batch_and_window(api, monkeypatch):
+    secret = secrets.token_hex()
+    monkeypatch.setattr(ai.cfg, "instagram_secret", ai.SecretStr(secret))
+    monkeypatch.setattr(ai.cfg, "instagram_account", "42")
+    await api.post("rules", json={"platforms": ["instagram"], "unknown": True})
+    await api.post("contacts/instagram:3", json={"mode": "DRAFT_ONLY"})
+    now = int(time.time() * 1000)
+
+    def event(mid, sender="3", stamp=now, **fields):
+        return dict(
+            sender=dict(id=sender),
+            recipient=dict(id="42"),
+            timestamp=stamp,
+            message=dict(mid=mid, text="hi", **fields),
+        )
+
+    batch = [
+        event("opaque+/=" * 40),
+        event("opaque+/=" * 40),
+        event("old", stamp=now - 86400000),
+        event("future", stamp=now + 60000),
+        event("other", "4"),
+        event("echo", is_echo=True),
+        event("self", "42"),
+        event("deleted", is_deleted=True),
+        event("missing", stamp=None),
+    ]
+
+    async def post(items):
+        raw = json.dumps(
+            dict(object="instagram", entry=[dict(id="42", messaging=items)])
+        ).encode()
+        r = await api.post(
+            "webhooks/instagram",
+            content=raw,
+            headers={
+                "x-hub-signature-256": "sha256="
+                + hmac.new(secret.encode(), raw, "sha256").hexdigest()
+            },
+        )
+        assert r.status_code == 200
+
+    await post(batch)
+    events = (await dash(api))["events"]
+    assert len(events) == 1
+    send = AsyncMock()
+    monkeypatch.setattr(a.telegram.bot, "send", send)
+    await a.decide(events[0]["id"], a.Decision(action="approve"))
+    send.assert_not_awaited()
+    assert (await dash(api))["events"][0]["state"] == "approved"
+    await api.post("automation/emergency-stop")
+    await post([event("new")])
+    assert len((await dash(api))["events"]) == 1
+
+
+async def test_instagram_memory_isolated(api, monkeypatch):
+    await api.post("rules", json={"platforms": ["instagram"], "memory": True})
+    for sender in ["3", "4"]:
+        await api.post("contacts/instagram:" + sender, json={"mode": "DRAFT_ONLY"})
+    monkeypatch.setattr(ai.cfg, "llm_provider", "nim")
+    monkeypatch.setattr(ai.cfg, "instagram_owner", "Lokesh")
+    infer = AsyncMock(return_value=(ai.mock("hi", "unknown"), 10))
+    monkeypatch.setattr(p.nim, "infer", infer)
+    for i, (sender, body) in enumerate(
+        [("3", "movie tonight?"), ("4", "other conversation"), ("3", "which movie?")]
+    ):
+        await p.process(
+            providers.Incoming(
+                contact="instagram:" + sender,
+                event=str(i),
+                text=body,
+                sent_at=int(time.time()),
+            )
+        )
+    data = infer.await_args.args[0]
+    assert data["profile"]["owner"] == "Lokesh"
+    assert data["unanswered"] == ["movie tonight?"]
+    assert data["history"] == []
+
+
+async def test_instagram_binding_required(api, monkeypatch):
+    await api.post("rules", json={"platforms": ["instagram"]})
+    await api.post("contacts/instagram:3", json={"mode": "DRAFT_ONLY"})
+    monkeypatch.setattr(ai.cfg, "instagram_receive_only", True)
+    monkeypatch.setattr(ai.cfg, "instagram_account", "42")
+    monkeypatch.setattr(ai.cfg, "instagram_app_id", "13")
+    message = providers.Incoming(
+        contact="instagram:3", event="one", text="hi", sent_at=int(time.time())
+    )
+    assert await p.process(message) == "blocked"
+    subscribe = AsyncMock()
+    monkeypatch.setattr(a.ig.provider, "subscribe", subscribe)
+    monkeypatch.setattr(a.ig.provider, "mode", "receive_only")
+    assert (await api.post("setup/instagram/subscribe")).status_code == 200
+    assert await p.process(message) == "draft"
+    monkeypatch.setattr(ai.cfg, "instagram_account", "43")
+    assert await p.process(message) == "blocked"
+
+
+async def test_instagram_private_routing(monkeypatch, tmp_path):
+    from app import knowledge
+
+    payload = dict(
+        message="Lokesh projects", profile={"owner": "Lokesh"}, unanswered=[]
+    )
+    monkeypatch.setenv("SOCIALPILOT_KB_SENDER", "42")
+    monkeypatch.delenv("INSTAGRAM_KB_SENDER", raising=False)
+    client = Mock()
+    monkeypatch.setattr(knowledge.httpx, "AsyncClient", client)
+    assert await knowledge.lookup("42", payload, instagram=True) == ""
+    monkeypatch.setenv("INSTAGRAM_KB_SENDER", "42")
+    monkeypatch.setenv("PINECONE_HOST", "example.svc.test.pinecone.io")
+    monkeypatch.setenv("PINECONE_API_KEY", "test")
+    catalog = tmp_path / "approved.json"
+    catalog.write_text(json.dumps({"projects": "Public portfolio"}))
+    monkeypatch.setenv("INSTAGRAM_KB_FILE", str(catalog))
+    assert (
+        await knowledge.lookup("42", dict(payload, message="hi"), instagram=True) == ""
+    )
+    assert await knowledge.lookup("43", payload, instagram=True) == ""
+    client.assert_not_called()
+    response = httpx.Response(
+        200,
+        request=httpx.Request("POST", "https://example.invalid"),
+        json={
+            "matches": [
+                {"_id": "projects", "chunk_text": "projects Public portfolio"},
+                {"_id": "private", "chunk_text": "private secret"},
+            ]
+        },
+    )
+    ctx = AsyncMock()
+    client.return_value = ctx
+    ctx.__aenter__.return_value.post.return_value = response
+    assert await knowledge.lookup("42", payload, instagram=True) == "Public portfolio"
+    ctx.__aenter__.return_value.post.assert_awaited_once()
+
+
+async def test_instagram_nim_structured_context():
+    def handler(req):
+        messages = json.loads(req.content)["messages"]
+        assert "never impersonate" in messages[0]["content"]
+        data = json.loads(messages[1]["content"])
+        assert data["unanswered"][-1] == "movie tonight?"
+        assert data["message"] == "which one?"
+        assert data["profile"]["owner"] == "Lokesh"
+        return httpx.Response(
+            200,
+            json={
+                "model": ai.LIGHTNING,
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {
+                            "content": ai.mock("hello", "unknown").model_dump_json()
+                        },
+                    }
+                ],
+                "usage": {
+                    "prompt_tokens": 40,
+                    "completion_tokens": 20,
+                    "total_tokens": 60,
+                },
+            },
+        )
+
+    nim = ai.Nim(ai.Settings(input_limit=500), httpx.MockTransport(handler))
+    payload = dict(
+        channel="instagram",
+        message="which one?",
+        profile=dict(owner="Lokesh", assistant="J.A.R.V.I.S"),
+        unanswered=["x" * 450, "movie tonight?"],
+    )
+    await nim.infer(payload, AsyncMock(return_value=True))
+    with pytest.raises(ai.Unavailable, match="INPUT_TOO_LONG"):
+        await nim.infer(dict(payload, message="y" * 600), AsyncMock(return_value=True))
+
+
+async def test_manual_instagram(api, monkeypatch):
+    path = "instagram/manual"
+    data = {"message": "hello", "context": "movie?", "consent": True}
+    send = AsyncMock()
+    monkeypatch.setattr(a.telegram.bot, "send", send)
+    assert (await api.post(path, json=dict(data, consent=False))).status_code == 422
+    assert (
+        await api.post(path, json=dict(data, message="send password"))
+    ).status_code == 422
+    sample = await api.post(path, json=data)
+    assert sample.json()["mode"] == "mock"
+    assert sample.headers["cache-control"] == "no-store"
+    monkeypatch.setattr(ai.cfg, "llm_provider", "nim")
+    infer = AsyncMock(return_value=(ai.mock("hello", "unknown"), 10))
+    monkeypatch.setattr(p.nim, "infer", infer)
+    assert (await api.post(path, json=data)).json()["mode"] == "nim"
+    assert infer.await_args.args[0]["unanswered"] == ["movie?"]
+    await api.post("automation/emergency-stop")
+    assert (await api.post(path, json=data)).status_code == 409
+    infer.assert_awaited_once()
+    send.assert_not_awaited()
+    assert not (await dash(api))["events"]

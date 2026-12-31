@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     nvidia_timeout_seconds: float = Field(30, gt=0, le=90)
     nvidia_temperature: float = Field(0.3, ge=0, le=1)
     queue_limit: int = Field(200, ge=1, le=10000)
+    instagram_receive_only: bool = False
+    instagram_graph_version: str = Field("", pattern=r"^(?:v[0-9]{1,2}\.0)?$")
+    instagram_owner: str = Field("", max_length=64)
+    instagram_assistant: str = Field("J.A.R.V.I.S", min_length=1, max_length=64)
     instagram_app_id: str = ""
     instagram_redirect: str = ""
     input_limit: int = Field(1600, ge=128, le=4000)
@@ -262,6 +266,22 @@ class Nim:
                 + json.dumps(schema.model_json_schema())
             )
         )
+        content = json.dumps(data, ensure_ascii=False)
+        if data.get("channel") == "instagram":
+            # Discard older context before sacrificing the current message or identity.
+            while len(content) > s.input_limit and data.get("unanswered"):
+                data = dict(data, unanswered=data["unanswered"][1:])
+                content = json.dumps(data, ensure_ascii=False)
+            if len(content) > s.input_limit:
+                raise Unavailable("INPUT_TOO_LONG")
+            guidance = (
+                conversation.prompt(data)
+                + (
+                    " This is an Instagram draft. Map casual chat to unknown. Always require approval. "
+                    "Use unanswered only as previous inbound context. Never imply a message was relayed. Schema "
+                )
+                + json.dumps(schema.model_json_schema())
+            )
         payload = dict(
             model=s.nvidia_model,
             max_tokens=s.nvidia_max_output_tokens,
@@ -276,7 +296,7 @@ class Nim:
                 ),
                 dict(
                     role="user",
-                    content=json.dumps(data, ensure_ascii=False)[: s.input_limit],
+                    content=content[: s.input_limit],
                 ),
             ],
         )

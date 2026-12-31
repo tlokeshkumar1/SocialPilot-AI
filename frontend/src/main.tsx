@@ -237,6 +237,7 @@ type Data = {
   receiver?: string;
   challenge?: string;
   business_status: string;
+  instagram_mode?: string;
   contacts: { id: string; policy: Policy }[];
   events: Entry[];
   audit: { id: string; created: string; action: string }[];
@@ -247,6 +248,194 @@ type Data = {
   provider: string;
   today: string;
 };
+export function ManualInstagram({ provider }: { provider: string }) {
+  const [reply, setReply] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <article>
+      <h2>Instagram · Manual draft</h2>
+      <p>
+        Personal, Creator or Business. Paste one conversation. Review and send
+        in Instagram yourself. No inbox connection or automatic sending.
+      </p>
+      <form
+        onChange={() => {
+          setReply("");
+          setNotice("");
+        }}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const fields = new FormData(e.currentTarget);
+          setBusy(true);
+          setReply("");
+          setNotice("");
+          try {
+            const result = await request("instagram/manual", {
+              message: fields.get("message"),
+              context: fields.get("context"),
+              consent: true,
+            });
+            setReply(result.reply);
+            setNotice(
+              result.mode === "mock"
+                ? "Offline sample only"
+                : "Review before copying",
+            );
+          } catch {
+            setNotice(
+              "No draft available. Check emergency stop, message content and model limits.",
+            );
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <fieldset disabled={busy}>
+          <label>
+            Previous incoming messages (optional)
+            <textarea name="context" maxLength={500} />
+          </label>
+          <label>
+            Latest Instagram DM
+            <textarea name="message" maxLength={1400} required />
+          </label>
+          <label>
+            <input required type="checkbox" />I have permission to process this
+            text {provider === "nim" ? "with NVIDIA" : "as a local sample"}.
+          </label>
+          <button>Generate draft</button>
+          <button
+            type="reset"
+            onClick={() => {
+              setReply("");
+              setNotice("");
+            }}
+          >
+            Clear
+          </button>
+        </fieldset>
+      </form>
+      <p role="status">{notice}</p>
+      {reply && (
+        <>
+          <p>{reply}</p>
+          <button
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(reply);
+                setNotice("Copied. Send manually in Instagram.");
+              } catch {
+                setNotice("Select the draft text and copy it manually.");
+              }
+            }}
+          >
+            Copy draft
+          </button>
+        </>
+      )}
+    </article>
+  );
+}
+
+export function InstagramSetup() {
+  const [link, setLink] = useState("");
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function run(action: string, body: object = {}) {
+    setBusy(true);
+    setStatus("");
+    try {
+      const result = await request("setup/instagram" + action, body);
+      if (!action) {
+        setLink(result.url);
+        setStatus(
+          "Open Instagram in a new tab and finish within five minutes.",
+        );
+      } else {
+        setLink("");
+        setStatus(
+          action === "/callback"
+            ? "Account verified. Subscribe to messages next."
+            : "Message subscription accepted. Delivery remains disabled.",
+        );
+      }
+    } catch {
+      setStatus(
+        "Setup failed. Check the professional account, grants and redirect. Restart if the login expired.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <article>
+      <h2>Instagram · Receive only</h2>
+      <p>
+        Use a Creator or Business account. Approval records a local decision. No
+        DM will be sent.
+      </p>
+      <button disabled={busy} onClick={() => run("")}>
+        Start Instagram Login
+      </button>
+      {link && (
+        <>
+          <p>
+            <a href={link} target="_blank" rel="noreferrer">
+              Continue to Instagram
+            </a>
+          </p>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              const form = event.currentTarget;
+              const raw = String(new FormData(form).get("redirect"));
+              form.reset();
+              try {
+                const url = new URL(raw);
+                const auth = new URL(link).searchParams;
+                const expected = new URL(auth.get("redirect_uri")!);
+                const code = url.searchParams.get("code");
+                const state = url.searchParams.get("state");
+                if (
+                  url.origin !== expected.origin ||
+                  url.pathname !== expected.pathname ||
+                  !code ||
+                  !state ||
+                  state !== auth.get("state")
+                )
+                  throw Error();
+                void run("/callback", { code, state });
+              } catch {
+                setStatus("Use the complete returned URL from this login.");
+              }
+            }}
+          >
+            <label>
+              Returned URL from your own HTTPS callback
+              <input
+                type="password"
+                name="redirect"
+                autoComplete="off"
+                required
+              />
+            </label>
+            <button disabled={busy}>Verify account</button>
+          </form>
+        </>
+      )}
+      <button disabled={busy} onClick={() => run("/subscribe")}>
+        Subscribe to messages
+      </button>
+      <p role="status">{status}</p>
+      <p>
+        Enable Instagram in Rules. Save each consenting contact as
+        instagram:&lt;scoped ID&gt; in DRAFT_ONLY mode.
+      </p>
+    </article>
+  );
+}
+
 export function App() {
   const [testChat, chat] = useState("");
   const [logged, set] = useState(false),
@@ -793,9 +982,27 @@ export function App() {
                         : typeof v === "number"
                           ? Number(form.get(k))
                           : form.get(k);
+                if (d.instagram_mode === "receive_only") {
+                  const others = (obj.platforms as string[]).filter(
+                    (x) => x !== "instagram",
+                  );
+                  obj.platforms = form.has("enableInstagram")
+                    ? [...others, "instagram"]
+                    : others;
+                }
                 act("rules", obj);
               }}
             >
+              {d.instagram_mode === "receive_only" && (
+                <label>
+                  <input
+                    type="checkbox"
+                    name="enableInstagram"
+                    defaultChecked={d.rules.platforms.includes("instagram")}
+                  />
+                  Instagram drafts for selected contacts
+                </label>
+              )}
               {Object.entries(d.rules).map(([k, v]) =>
                 k === "platforms" || k === "revision" ? null : (
                   <label key={k}>
@@ -884,9 +1091,15 @@ export function App() {
           [
             "Telegram · private bot chats",
             "Telegram · connected business · " + d.business_status,
-            "Instagram · professional",
+            ...(d.instagram_mode === "receive_only"
+              ? []
+              : ["Instagram · professional"]),
             "WhatsApp · eligibility blocked",
           ].map((x) => <article key={x}>{x} · Offline</article>)}
+        {page === "Connections" && <ManualInstagram provider={d.provider} />}
+        {page === "Connections" && d.instagram_mode === "receive_only" && (
+          <InstagramSetup />
+        )}
         {page === "Activity" && (
           <>
             <h2>Needs attention</h2>

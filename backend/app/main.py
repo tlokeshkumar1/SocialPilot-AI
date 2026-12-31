@@ -199,6 +199,7 @@ async def dashboard():
             or {}
         )
         return dict(
+            instagram_mode=ig.provider.mode,
             business_status=(
                 "offline"
                 if not rights
@@ -251,10 +252,12 @@ async def updates(ws: WebSocket):
             pass
 
 
-async def cancel(c, key=None, business=False):
+async def cancel(c, key=None, business=False, instagram=False):
     q = db.events.update().where(
         db.events.c.state.in_(["received", "draft", "queued", "awaiting_review"])
     )
+    if instagram:
+        q = q.where(db.events.c.contact.like("instagram:%"))
     if business:
         q = q.where(db.events.c.contact.like("business:%"))
     if key:
@@ -341,6 +344,72 @@ async def simulate(data: providers.Incoming):
     if not data.contact.startswith("demo:") or ai.cfg.llm_provider != "mock":
         raise HTTPException(403)
     return await p.process(data)
+
+
+class ManualDM(p.Strict):
+    message: str = Field(min_length=1, max_length=1400)
+    context: str = Field(default="", max_length=500)
+    consent: Literal[True]
+
+
+@app.post(prefix + "/instagram/manual", dependencies=protected)
+async def manual_instagram(data: ManualDM):
+    async def enabled():
+        async with db.engine.connect() as c:
+            if (await p.rules(c)).stop:
+                raise HTTPException(409, "Emergency stop active")
+
+    await enabled()
+    message = data.message.strip()
+    kind = ai.classify(message)
+    if not message or any(
+        ai.classify(item) in {"spam", "suspicious"} for item in (message, data.context)
+    ):
+        raise HTTPException(422, "Review manually")
+    mode = ai.cfg.llm_provider
+    if mode == "mock":
+        draft = ai.mock(message, kind)
+    else:
+        day = db.today()
+
+        async def reserve():
+            nonlocal day
+            await enabled()
+            day = db.today()
+            return await db.count(day, ai.cfg.nvidia_daily_request_limit)
+
+        try:
+            draft, tokens = await p.nim.infer(
+                dict(
+                    channel="instagram",
+                    message=message,
+                    profile=dict(
+                        assistant=ai.cfg.instagram_assistant,
+                        owner=ai.cfg.instagram_owner or "the account owner",
+                        facts="",
+                        github="",
+                    ),
+                    history=[],
+                    unanswered=[data.context] if data.context else [],
+                ),
+                reserve,
+            )
+            await db.count(day, ai.cfg.nvidia_daily_request_limit, tokens)
+        except ai.Unavailable:
+            raise HTTPException(503, "No draft available") from None
+    await enabled()
+    if (
+        draft.risk_level != "low"
+        or draft.suggested_action != "draft"
+        or not draft.reply.strip()
+        or draft.intent in {"spam", "suspicious"}
+        or ai.classify(draft.reply) in {"spam", "suspicious"}
+    ):
+        raise HTTPException(422, "Review manually")
+    return JSONResponse(
+        {"mode": mode, "reply": "AI assistant · " + draft.reply},
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 class Decision(p.Strict):
@@ -448,6 +517,9 @@ async def drain():
                     continue
                 elif not await p.allowed(c, row.contact, body.get("sent_at", 0)):
                     outcome = "cancelled"
+                elif row.contact.startswith("instagram:"):
+                    # Review only. Never pass Instagram recipients to Telegram.
+                    outcome = "simulated"
                 elif body.get("next_attempt", 0) > time.time():
                     continue
                 else:
@@ -752,20 +824,43 @@ async def callback(data: Callback, sid=Depends(owner)):
     await validate_state(data, sid)
     async with p.gate():
         await ig.provider.exchange(data.code.get_secret_value(), ai.cfg)
-    return {"mode": "mock", "validated": True}
+    return {"mode": ig.provider.mode, "validated": True}
+
+
+@app.post(prefix + "/setup/instagram/subscribe", dependencies=protected)
+async def subscribe_instagram():
+    async with p.gate(), db.engine.begin() as c:
+        await ig.provider.subscribe(ai.cfg)
+        if ig.provider.mode == "receive_only":
+            await c.execute(
+                db.connections.delete().where(db.connections.c.id == "instagram")
+            )
+            await c.execute(
+                db.connections.insert().values(
+                    id="instagram",
+                    rights={
+                        "account": ai.cfg.instagram_account,
+                        "app": ai.cfg.instagram_app_id,
+                    },
+                )
+            )
+    return {"mode": ig.provider.mode, "fields": ["messages"], "delivery": "disabled"}
 
 
 @app.post(prefix + "/setup/instagram/renew", dependencies=protected)
 async def renew():
     async with p.gate():
         await ig.provider.renew(ai.cfg)
-    return {"mode": "mock", "renewed": True}
+    return {"mode": ig.provider.mode, "renewed": True}
 
 
 @app.post(prefix + "/setup/instagram/revoke", dependencies=protected)
 async def revoke():
     async with p.gate(), db.engine.begin() as c:
         await ig.provider.revoke()
+        await c.execute(
+            db.connections.delete().where(db.connections.c.id == "instagram")
+        )
         rules = await p.rules(c)
         rules.platforms = [name for name in rules.platforms if name != "instagram"]
         rules.revision += 1
@@ -774,9 +869,9 @@ async def revoke():
             .where(db.users.c.id == "owner")
             .values(settings=rules.model_dump())
         )
-        await cancel(c)
+        await cancel(c, instagram=True)
         await p.record(c, "Instagram disconnected")
-    return {"mode": "mock", "connected": False}
+    return {"mode": ig.provider.mode, "connected": False}
 
 
 if __name__ == "__main__":

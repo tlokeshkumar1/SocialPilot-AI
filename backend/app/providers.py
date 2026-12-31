@@ -117,12 +117,36 @@ def parse(platform, raw, h):
         verify(cfg.instagram_account, entry["id"])
         for m in entry.get("messaging", []):
             msg = m.get("message", {})
-            if msg.get("is_echo") or not msg.get("text"):
+            if any(
+                msg.get(k)
+                for k in (
+                    "is_echo",
+                    "is_self",
+                    "is_deleted",
+                    "is_unsupported",
+                    "attachments",
+                )
+            ) or not msg.get("text"):
+                continue
+            sender = m["sender"]["id"]
+            stamp = m.get("timestamp")
+            mid = msg.get("mid")
+            if (
+                not isinstance(sender, str)
+                or not sender.isascii()
+                or not sender.isdecimal()
+                or sender == cfg.instagram_account
+                or type(stamp) is not int
+                or stamp <= 0
+                or not isinstance(mid, str)
+                or not 1 <= len(mid) <= 1024
+            ):
                 continue
             verify(cfg.instagram_account, m["recipient"]["id"])
             result.append(
                 Incoming(
-                    event=msg["mid"],
+                    event=hashlib.sha256(mid.encode()).hexdigest(),
+                    sent_at=stamp // 1000,
                     contact="instagram:" + m["sender"]["id"],
                     text=msg["text"],
                 )

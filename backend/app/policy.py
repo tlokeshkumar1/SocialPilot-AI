@@ -13,7 +13,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, text
 
-from . import ai, db, telegram
+from . import ai, db, knowledge, telegram
 from .providers import Incoming
 
 
@@ -122,6 +122,23 @@ async def allowed(c, key, sent_at=None):
         return
     if not r.start <= local.hour < r.end:
         return
+    if key.startswith("instagram:") and (
+        not p
+        or p.get("mode") != "DRAFT_ONLY"
+        or (sent_at is not None and not 0 <= time.time() - sent_at < 86400)
+    ):
+        return
+    if key.startswith("instagram:") and ai.cfg.instagram_receive_only:
+        binding = await c.scalar(
+            db.connections.select()
+            .with_only_columns(db.connections.c.rights)
+            .where(db.connections.c.id == "instagram")
+        )
+        if binding != {
+            "account": ai.cfg.instagram_account,
+            "app": ai.cfg.instagram_app_id,
+        }:
+            return
     if p is None and not r.unknown:
         return
     contact = Contact(**p) if p else Contact(mode="DRAFT_ONLY")
@@ -279,7 +296,35 @@ async def resume(eid, *, review=False):
             elif kind not in p.topics or (kind == "advertising" and not r.reject_ads):
                 state = "ignore"
             history = []
-            if r.memory and state == "draft":
+            extra = {}
+            if key.startswith("instagram:"):
+                extra = dict(
+                    channel="instagram",
+                    profile=dict(
+                        assistant=ai.cfg.instagram_assistant,
+                        owner=ai.cfg.instagram_owner or "the account owner",
+                        facts=[],
+                        github="",
+                    ),
+                    unanswered=[],
+                )
+                if r.memory and state == "draft":
+                    q = (
+                        db.events.select()
+                        .where(
+                            db.events.c.contact == key,
+                            db.events.c.created < row.created,
+                            db.events.c.state.in_(["draft", "approved", "received"]),
+                        )
+                        .order_by(db.events.c.created.desc())
+                        .limit(6)
+                    )
+                    extra["unanswered"] = [
+                        prev.body["text"][:240]
+                        for prev in reversed((await c.execute(q)).all())
+                        if prev.body.get("text")
+                    ]
+            elif r.memory and state == "draft":
                 q = (
                     db.events.select()
                     .where(db.events.c.contact == key, db.events.c.state == "approved")
@@ -307,12 +352,19 @@ async def resume(eid, *, review=False):
                         day = db.today()
                         return await db.count(day, ai.cfg.nvidia_daily_request_limit)
 
+                    if extra:
+                        extra["profile"]["facts"] = await knowledge.lookup(
+                            key.split(":", 1)[1],
+                            dict(message=m.text, **extra),
+                            instagram=True,
+                        )
                     out, tokens = await nim.infer(
                         dict(
                             message=m.text,
                             style=p.personality,
                             summary=p.summary if r.memory else "",
                             history=history,
+                            **extra,
                         ),
                         reserve,
                     )

@@ -12,7 +12,7 @@ Current status supersedes historical entries below. Live results refer only to t
 | 06 | Web dashboard | LIVE_VERIFIED | Manual flow, pinned greeting and session limit displayed |
 | 07 | Android app | IN_PROGRESS | TypeScript and bundle passed. Signing and device pending |
 | 08 | Telegram integration | LIVE_VERIFIED | Manual, greeting and repeated casual replies to one pinned tester. Live stop and revocation pending separate approval |
-| 09 | Instagram integration | IN_PROGRESS | Mock OAuth only |
+| 09 | Instagram integration | IN_PROGRESS | [Personal manual drafting and professional receive-only pilot](INSTAGRAM.md) tested offline. Live account blocked on professional eligibility. Delivery disabled. |
 | 10 | Docker and ARM64 | IN_PROGRESS | Prior configuration checks. ARM64 runtime outstanding |
 | 11 | WhatsApp integration | BLOCKED | Eligibility and access outstanding |
 | 12 | Live deployment | BLOCKED | No hosting or public activation authorized |

@@ -1,4 +1,4 @@
-"""Optional public portfolio retrieval for a single pinned Telegram sender."""
+"""Optional public portfolio retrieval for separately authorized Telegram and Instagram senders."""
 
 import asyncio
 import json
@@ -52,10 +52,12 @@ def topics(text, owner, history, catalog):
     return []
 
 
-def settings():
+def settings(*, instagram=False):
     host = os.getenv("PINECONE_HOST", "").removeprefix("https://").rstrip("/")
     key = os.getenv("PINECONE_API_KEY", "")
-    sender = os.getenv("SOCIALPILOT_KB_SENDER", "")
+    sender = os.getenv(
+        "INSTAGRAM_KB_SENDER" if instagram else "SOCIALPILOT_KB_SENDER", ""
+    )
     if not (
         key
         and sender.isdecimal()
@@ -63,7 +65,9 @@ def settings():
     ):
         raise ValueError("Check Pinecone host, key and pinned sender")
     data = json.loads(
-        Path(os.environ["SOCIALPILOT_KB_FILE"]).read_text(encoding="utf-8-sig")
+        Path(
+            os.environ["INSTAGRAM_KB_FILE" if instagram else "SOCIALPILOT_KB_FILE"]
+        ).read_text(encoding="utf-8-sig")
     )
     if (
         not isinstance(data, dict)
@@ -81,13 +85,20 @@ def settings():
     )
 
 
-async def lookup(sender, payload):
-    if str(sender) != os.getenv("SOCIALPILOT_KB_SENDER"):
+async def lookup(sender, payload, *, instagram=False):
+    if str(sender) != os.getenv(
+        "INSTAGRAM_KB_SENDER" if instagram else "SOCIALPILOT_KB_SENDER"
+    ):
         return ""
     try:
-        url, headers, data = settings()
+        url, headers, data = settings(instagram=instagram)
         query = topics(
-            payload["message"], payload["profile"]["owner"], payload["history"], data
+            payload["message"],
+            payload["profile"]["owner"],
+            [[item, ""] for item in payload.get("unanswered", [])]
+            if instagram
+            else payload["history"],
+            data,
         )
         if not query:
             return ""
@@ -127,7 +138,15 @@ async def lookup(sender, payload):
             ):
                 facts.append(data[name])
         return " ".join(facts)
-    except (httpx.HTTPError, OSError, ValueError, KeyError, TypeError, AttributeError):
+    except (
+        TimeoutError,
+        httpx.HTTPError,
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+    ):
         return ""
 
 

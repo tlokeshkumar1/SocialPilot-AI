@@ -1,14 +1,19 @@
-"""Mock-only Instagram Login protocol. No browser redirect or real provider traffic."""
+"""Instagram Login with opt-in receive-only transport."""
+
+import asyncio
 
 import httpx
 from fastapi import HTTPException
 
 from . import vault
+from .ai import cfg as settings
 
 SCOPES = {"instagram_business_basic", "instagram_business_manage_messages"}
 
 
 class Instagram:
+    mode = "mock"
+
     def __init__(self, handler=None):
         self.transport = httpx.MockTransport(
             handler or (lambda request: httpx.Response(503))
@@ -124,5 +129,69 @@ class Instagram:
             raise HTTPException(502)
         vault.location("instagram_access_token")[0].unlink()
 
+    async def subscribe(self, cfg):
+        token = vault.get("instagram_access_token")
+        if (
+            not token
+            or not cfg.instagram_account.isdecimal()
+            or not cfg.instagram_graph_version
+        ):
+            raise HTTPException(409)
+        await self.validate(token, cfg.instagram_account)
+        result = await self.call(
+            "POST",
+            f"https://graph.instagram.com/{cfg.instagram_graph_version}/{cfg.instagram_account}/subscribed_apps",
+            headers={"Authorization": "Bearer " + token},
+            data={"subscribed_fields": "messages"},
+        )
+        if result.get("success") is not True:
+            raise HTTPException(502)
 
-provider = Instagram()
+
+class ReceiveOnly(Instagram):
+    mode = "receive_only"
+
+    def __init__(self, factory=httpx.AsyncHTTPTransport):
+        self.factory = factory
+
+    async def call(self, method, url, **kwargs):
+        # Use a direct transport to avoid request URL logging for token exchanges.
+        try:
+            async with asyncio.timeout(12), self.factory() as transport:
+                response = await transport.handle_async_request(
+                    httpx.Request(method, url, **kwargs)
+                )
+                try:
+                    await response.aread()
+                    data = response.json()
+                    if (
+                        response.status_code == 200
+                        and isinstance(data, dict)
+                        and "error" not in data
+                    ):
+                        return data
+                finally:
+                    await response.aclose()
+        except (TimeoutError, ValueError, httpx.HTTPError):
+            pass
+        raise HTTPException(502, "Instagram request failed")
+
+
+def configured(cfg):
+    if not cfg.instagram_receive_only:
+        return Instagram()
+    if not (
+        cfg.instagram_app_id.isascii()
+        and cfg.instagram_app_id.isdecimal()
+        and cfg.instagram_account.isascii()
+        and cfg.instagram_account.isdecimal()
+        and cfg.instagram_graph_version
+        and cfg.instagram_secret.get_secret_value()
+        and cfg.verify_token.get_secret_value()
+        and vault.get("instagram_client_secret")
+    ):
+        raise ValueError("Incomplete Instagram receive-only configuration")
+    return ReceiveOnly()
+
+
+provider = configured(settings)
