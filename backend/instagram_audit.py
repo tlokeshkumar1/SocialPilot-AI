@@ -5,11 +5,32 @@ import json
 import re
 
 
+def prepare_key(raw):
+    """Recognize only explicit copy/paste wrappers. Never log credential material."""
+    if re.fullmatch(r"[•●*·]+", raw):
+        return raw, "masked"
+    if raw.lower().startswith(("eaa", "igq", "iga")) and len(raw) > 60:
+        return raw, "possible_access_token"
+    value = raw.removeprefix("META_APP_SECRET=").strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+        value = value[1:-1].strip()
+    value = value.strip("﻿​‎‏").strip()
+    if value != raw and re.fullmatch("[a-fA-F0-9]{32}", value):
+        return value, "wrapped"
+    if not raw.isascii():
+        return raw, "non_ascii"
+    if any(c.isspace() for c in raw):
+        return raw, "embedded_whitespace"
+    if not re.fullmatch(r"[A-Za-z0-9._~-]+", raw):
+        return raw, "unexpected_delimiter"
+    return raw, "plain"
+
+
 def audit(app_id, secret, expected_url):
-    if not re.fullmatch(r"[0-9]{5,24}", app_id) or not re.fullmatch(
-        r"[A-Za-z0-9]+", secret
-    ):
-        return "configuration_format"
+    if not re.fullmatch(r"[0-9]{5,24}", app_id):
+        return "invalid_app_id_format"
+    if prepare_key(secret)[1] != "plain":
+        return "invalid_key_format"
     conn = http.client.HTTPSConnection("graph.facebook.com", timeout=7)
     try:
         # App access token travels only over TLS to Meta, never in a URL.

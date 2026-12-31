@@ -2,7 +2,7 @@
 
 import os
 
-from instagram_audit import audit
+from instagram_audit import audit, prepare_key
 from instagram_verify import PATH, callback_app
 
 
@@ -20,12 +20,19 @@ def create_app():
         raise RuntimeError(
             "Use a distinct Instagram signing credential or omit INSTAGRAM_APP_SECRET"
         )
-    app = callback_app(token, secret, instagram_secret=instagram_secret)
-
-    app_id = os.environ.get("SOCIALPILOT_AUDIT_META_ID", "")
+    app_id = os.environ.get("SOCIALPILOT_AUDIT_META_ID", "").strip()
     origin = os.environ.get("RENDER_EXTERNAL_URL", "").rstrip("/")
     if app_id and origin:
-        print("Meta check " + audit(app_id, secret, origin + PATH), flush=True)
+        candidate, kind = prepare_key(secret)
+        status = "skipped"
+        if kind in {"plain", "wrapped"} and candidate != token:
+            status = audit(app_id, candidate, origin + PATH)
+            if kind == "wrapped" and status.startswith(
+                "app_authenticated callback_match=True "
+            ):
+                secret = candidate
+        print(f"Meta check input={kind} {status}", flush=True)
+    app = callback_app(token, secret, instagram_secret=instagram_secret)
 
     @app.middleware("http")
     async def trace_delivery(request, call_next):
