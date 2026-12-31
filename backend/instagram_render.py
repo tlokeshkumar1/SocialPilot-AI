@@ -2,6 +2,7 @@
 
 import os
 
+from instagram_audit import audit
 from instagram_verify import PATH, callback_app
 
 
@@ -20,6 +21,11 @@ def create_app():
             "Use a distinct Instagram signing credential or omit INSTAGRAM_APP_SECRET"
         )
     app = callback_app(token, secret, instagram_secret=instagram_secret)
+
+    app_id = os.environ.get("SOCIALPILOT_AUDIT_META_ID", "")
+    origin = os.environ.get("RENDER_EXTERNAL_URL", "").rstrip("/")
+    if app_id and origin:
+        print("Meta check " + audit(app_id, secret, origin + PATH), flush=True)
 
     @app.middleware("http")
     async def trace_delivery(request, call_next):
