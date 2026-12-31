@@ -45,3 +45,26 @@ def test_tunnel_url(capsys):
     output = capsys.readouterr().out
     assert "https://test-123.trycloudflare.com" + PATH in output
     assert "private log" not in output and server.should_exit
+
+
+@pytest.mark.asyncio
+async def test_signed_probe(capsys):
+    import hmac
+
+    body = b'{"object":"instagram","entry":[{"messaging":[{"message":{"text":"private"}},{"message":{"is_echo":true}}]}]}'
+    headers = {
+        "X-Hub-Signature-256": "sha256="
+        + hmac.new(b"secret", body, "sha256").hexdigest()
+    }
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=callback_app("verify", "secret")),
+        base_url="http://test",
+    ) as c:
+        assert (await c.post(PATH, content=body)).status_code == 403
+        assert (
+            await c.post(PATH, content=body + b" ", headers=headers)
+        ).status_code == 403
+        assert (await c.post(PATH, content=b"a" * 1048577)).status_code == 413
+        assert (await c.post(PATH, content=body, headers=headers)).status_code == 200
+        out = capsys.readouterr().out
+        assert "Incoming message events: 1" in out and "private" not in out

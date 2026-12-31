@@ -1,6 +1,9 @@
-"""Temporary Meta callback verification only. No app credentials or DM handling."""
+"""Temporary Meta callback verification and optional signed event diagnostics."""
 
+import argparse
+import getpass
 import hmac
+import json
 import re
 import secrets
 import shutil
@@ -15,7 +18,7 @@ from fastapi.responses import PlainTextResponse
 PATH = "/api/v1/webhooks/instagram"
 
 
-def callback_app(token):
+def callback_app(token, signing_secret=None):
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
 
     @app.get(PATH)
@@ -31,6 +34,46 @@ def callback_app(token):
             "Verification challenge accepted. Check Meta for confirmation.", flush=True
         )
         return PlainTextResponse(value, headers={"Cache-Control": "no-store"})
+
+    if signing_secret:
+
+        @app.post(PATH)
+        async def receive(request: Request):
+            body = bytearray()
+            async for chunk in request.stream():
+                if len(body) + len(chunk) > 1048576:
+                    raise HTTPException(413)
+                body.extend(chunk)
+            expected = (
+                "sha256="
+                + hmac.new(signing_secret.encode(), body, "sha256").hexdigest()
+            )
+            if not hmac.compare_digest(
+                expected.encode(),
+                request.headers.get("x-hub-signature-256", "").encode(),
+            ):
+                raise HTTPException(403)
+            try:
+                event = json.loads(body)
+                if event.get("object") != "instagram" or not isinstance(
+                    event.get("entry"), list
+                ):
+                    raise ValueError
+                count = sum(
+                    1
+                    for entry in event["entry"]
+                    for item in entry.get("messaging", [])
+                    if isinstance(item.get("message"), dict)
+                    and not item["message"].get("is_echo")
+                    and not item["message"].get("is_self")
+                )
+            except (ValueError, TypeError, AttributeError, RecursionError):
+                raise HTTPException(400) from None
+            print(
+                f"Signed Instagram event received. Incoming message events: {count}",
+                flush=True,
+            )
+            return PlainTextResponse("OK")
 
     return app
 
@@ -53,10 +96,22 @@ def main():
     exe = shutil.which("cloudflared")
     if not exe:
         raise SystemExit("Install cloudflared and reopen PowerShell, then retry.")
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--probe",
+        action="store_true",
+        help="Count signed Instagram webhook events without saving or replying",
+    )
+    args = parser.parse_args()
+    secret = None
+    if args.probe:
+        secret = getpass.getpass("Meta App Secret (hidden, local only): ").strip()
+        if not secret:
+            raise SystemExit("Missing signing secret")
     token = secrets.token_urlsafe(32)
     server = uvicorn.Server(
         uvicorn.Config(
-            callback_app(token),
+            callback_app(token, secret),
             access_log=False,
             log_level="warning",
             proxy_headers=False,
@@ -65,7 +120,12 @@ def main():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-        print("Starting verification-only tunnel...", flush=True)
+        print(
+            "Starting signed event probe..."
+            if secret
+            else "Starting verification-only tunnel...",
+            flush=True,
+        )
         with subprocess.Popen(
             [exe, "tunnel", "--url", f"http://127.0.0.1:{port}"],
             stdout=subprocess.PIPE,
