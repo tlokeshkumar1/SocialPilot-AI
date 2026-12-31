@@ -558,3 +558,32 @@ async def test_blank_owner_conversation(continuous, message, draft, expected):
     await f.batch(f.msg(text=message))
     assert [x["text"] for x in f.sent] == [LABEL + expected], str(f.rx.cards)
     assert not f.rx.inbox_snapshot()
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+@pytest.mark.parametrize(
+    "draft,expected",
+    [
+        ("Hello! I'm J.A.R.V.I.S., your AI assistant for Lokesh.", "Hello!"),
+        ("Hey! I’m J.A.R.V.I.S, Lokesh’s AI assistant. How can I help?", "Hey!"),
+        ("Hi! I'm J.A.R.V.I.S, your AI assistant for Alex.", None),
+        ("Hi! I'm J.A.R.V.I.S, your AI assistant for Lokesh. I'm free tonight.", None),
+    ],
+)
+async def test_owner_greeting(continuous, enabled, draft, expected):
+    from app import conversation
+
+    f = continuous
+    f.set(
+        simple_greetings=True,
+        casual_replies=True,
+        owner_name="Lokesh",
+        secretary=enabled,
+        memory=3,
+    )
+    f.draft_override = casual_draft(draft)
+    await f.batch(f.msg(text="hi"))
+    assert "profile.assistant" not in conversation.prompt(f.inputs[0])
+    assert [x["text"] for x in f.sent] == ([LABEL + expected] if expected else []), str(
+        f.rx.cards
+    )

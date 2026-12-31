@@ -801,9 +801,12 @@ class Selective(Receiver):
                 and out.confidence >= 0.5
                 and re.fullmatch(conversation.GREETING, conversation.clean(text))
             ):
+                name = re.escape(r.assistant_name.strip().rstrip("."))
+                owner = re.escape(r.owner_name.strip()) or r"(?!)"
                 greeting = re.fullmatch(
                     rf"({conversation.GREETING}[!.]+)\s+"
-                    rf"(?:(?:I['’]m|I am) {re.escape(r.assistant_name)}, (?:your |an )?AI assistant[!.]\s*)?"
+                    rf"(?:(?:I['’]m|I am) {name}\.?, "
+                    rf"(?:(?:your |an |the )?AI assistant(?: for {owner})?|{owner}['’]s AI assistant)[!.]\s*)?"
                     rf"(?:[^.!?\n]+\?)?",
                     out.reply.strip(),
                     re.I | re.ASCII,

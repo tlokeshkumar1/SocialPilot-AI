@@ -17,6 +17,10 @@ Current status supersedes historical entries below. Live results refer only to t
 | 11 | WhatsApp integration | BLOCKED | Eligibility and access outstanding |
 | 12 | Live deployment | BLOCKED | No hosting or public activation authorized |
 
+## Greeting-only replies · OFFLINE_VERIFIED
+
+Greeting-only prompts omit persona guidance. The continuous validator can extract the opening greeting from a matching assistant and owner introduction. 18 focused checks and a 40-test conversation run passed. Live delivery pending.
+
 ## Missing owner and casual reply checks · OFFLINE_VERIFIED
 
 Updated blank-profile identity, check-ins, delayed reply acknowledgments and movie invitation handling. The dashboard links to assistant settings while stopped. 160 backend tests passed in the broader run. Nine focused cases passed after trimming support prompts. Frontend build and three local UI tests passed. Telegram retest pending.
