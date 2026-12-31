@@ -861,6 +861,15 @@ class Selective(Receiver):
                 hold = ""
                 if self.nim:
                     topic = conversation.topic(text)
+                    if (
+                        not r.secretary
+                        and out.intent == "casual"
+                        and secretary.owner_intent(payload) == "proposal"
+                        and secretary.logistics_question(
+                            conversation.clean(out.reply), out.reply
+                        )
+                    ):
+                        topic = "general"
                     if payload.get("secretary") and (
                         card.get("request_id")
                         or topic in ("meal", "invitation")

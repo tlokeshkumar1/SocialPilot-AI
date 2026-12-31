@@ -141,6 +141,11 @@ def owner_intent(data):
         text,
     ):
         return "identity"
+    if re.fullmatch(
+        r"(?:bro )?why (?:are you not|aren't you|r u not) (?:replying|responding)(?: to)?(?: me)?(?: bro)?",
+        text,
+    ):
+        return "delay"
     owner = chat.clean(data["profile"].get("owner", ""))
     subject = r"(?:he|she|they|your boss|your owner)"
     if owner:
@@ -158,7 +163,7 @@ def owner_intent(data):
     ):
         return "correction"
     if re.fullmatch(
-        r"(?:hey |bro )?(?:how about|what about|shall we watch|let's watch|wanna watch|want to watch) (?:a |the )?(?:movie|film|cinema)(?: bro)?",
+        r"(?:hey |bro )?(?:how about|what about|sh[ae]ll we (?:watch|go (?:to|for))|let's watch|wanna watch|want to watch) (?:a |the )?(?:movie|film|cinema)(?: bro)?",
         text,
     ):
         return "proposal"
@@ -168,6 +173,7 @@ def owner_intent(data):
 def owner_guidance(data):
     intent = owner_intent(data)
     return {
+        "delay": "Acknowledge the wait briefly. No reason is known. Do not invent an excuse or repeat an introduction.",
         "identity": "Give just the assistant name and its relationship to profile.owner. Never call yourself the sender's assistant.",
         "attendance": "The sender wants the owner's attendance decision. Say you cannot confirm it. Never offer research or imply a calendar check.",
         "correction": "The sender corrected who the previous message concerns. Acknowledge the owner as the subject and leave attendance unconfirmed.",
@@ -178,6 +184,20 @@ def owner_guidance(data):
 def owner_draft(data, out):
     """Keep grounded model wording where possible. Repair role confusion for English drafts."""
     intent = owner_intent(data)
+    if (
+        chat.check_in(data["message"])
+        and out.language == "english"
+        and out.intent == "casual"
+        and not out.requires_approval
+    ):
+        # Strip a generic support pitch only after a complete social answer.
+        shortened = re.fullmatch(
+            r"((?:I['’]m|I am) (?:fine|doing well|good|great)(?:[,! .]+(?:thanks|thank you)(?: for asking)?)?[.!]+)\s+(?:how (?:can|may) I (?:help|assist)(?: you)?(?: today)?|what can I do for you(?: today)?)\?",
+            out.reply.strip(),
+            re.I,
+        )
+        if shortened:
+            return out.model_copy(update={"reply": shortened[1]})
     if (
         not intent
         or out.language != "english"
@@ -191,7 +211,18 @@ def owner_draft(data, out):
     profile = data["profile"]
     owner = profile["owner"].strip() or "the account owner"
     assistant = profile["assistant"]
-    if intent == "identity":
+    if intent == "delay":
+        if re.fullmatch(
+            r"(?:sorry (?:for|about) the (?:wait|delay)|thanks for waiting)(?: bro)?",
+            reply,
+        ):
+            return out
+        body = "Sorry for the wait. I'm here now."
+    elif intent == "identity":
+        if not profile["owner"].strip():
+            return out.model_copy(
+                update={"reply": f"I'm {assistant}, the AI assistant for this chat."}
+            )
         if (
             chat.clean(owner) in reply
             and chat.clean(assistant) in reply
@@ -226,6 +257,8 @@ def grounded_status(data, reply):
 
 
 def attendance_text(intent, owner):
+    if owner == "the account owner":
+        return "I can't confirm attendance yet."
     if intent == "correction":
         return f"Got it, you mean {owner}. I can't confirm attendance yet."
     return f"I can't confirm whether {owner} can join yet."

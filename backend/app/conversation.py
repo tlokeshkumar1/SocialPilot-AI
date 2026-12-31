@@ -247,7 +247,15 @@ def profile_issue(data, reply):
         ):
             return "Owner decision or personal update required"
     elif kind in ("meal", "invitation") and not assistant_boundary(kind, reply):
-        return "No verified owner update or attendance decision. Review personal reply"
+        from . import secretary
+
+        if not (
+            secretary.owner_intent(data) == "proposal"
+            and secretary.logistics_question(normalized, reply)
+        ):
+            return (
+                "No verified owner update or attendance decision. Review personal reply"
+            )
     if re.search(
         r"\b(?:i(?:'ve| have)? (?:already |just )?(?:ate|eaten|had lunch|had dinner)|i'd love to (?:come|join)|i'm (?:on my way|coming))\b",
         normalized,
@@ -316,7 +324,10 @@ def prompt(data):
                 hint += " You represent the owner as a personal secretary. Use secretary.relationship to adapt tone."
         from . import secretary
 
-        hint += " " + secretary.owner_guidance(data) + " "
+        if secretary.owner_intent(data) == "proposal":
+            hint = secretary.owner_guidance(data)
+        else:
+            hint += " " + secretary.owner_guidance(data) + " "
         hint += (
             " You are the AI assistant named in profile.assistant for profile.owner. Speak as that assistant, never impersonate the owner. "
             "When asked your identity give your configured name, AI role and owner naturally. Do not introduce the underlying model or provider. "
@@ -369,7 +380,7 @@ def issue(data, out):
         data.get("profile")
         and check_in(text)
         and re.fullmatch(
-            r"i(?:'m| am) (?:fine|doing well)(?: thanks(?: for asking)?)?(?:[.! ]+how (?:about|are) you)?",
+            r"(?:hey[!. ]+)?i(?:'m| am) (?:fine|doing well)(?: bro)?(?:[.! ]+(?:thanks|thank you)(?: for asking)?)?(?:[.! ]+(?:how (?:about|are) you|what about you|and you|how can i help(?: you)?(?: today)?)(?: bro)?)?",
             reply,
         )
     )

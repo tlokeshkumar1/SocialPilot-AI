@@ -17,6 +17,10 @@ Current status supersedes historical entries below. Live results refer only to t
 | 11 | WhatsApp integration | BLOCKED | Eligibility and access outstanding |
 | 12 | Live deployment | BLOCKED | No hosting or public activation authorized |
 
+## Missing owner and casual reply checks · OFFLINE_VERIFIED
+
+Updated blank-profile identity, check-ins, delayed reply acknowledgments and movie invitation handling. The dashboard links to assistant settings while stopped. 160 backend tests passed in the broader run. Nine focused cases passed after trimming support prompts. Frontend build and three local UI tests passed. Telegram retest pending.
+
 ## Owner references and movie invitations · OFFLINE_VERIFIED
 
 Tested the identity, movie suggestion, owner correction and attendance flow in both secretary modes. The dashboard now displays the saved owner. 155 backend tests passed in the broader run, with three focused tests after the final wording changes. Frontend build and three local UI checks passed. New Telegram behavior is pending live verification.

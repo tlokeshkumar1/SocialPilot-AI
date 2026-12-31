@@ -524,3 +524,37 @@ async def test_owner_intent_boundaries():
     items = []
     secretary.record(items, dict(text=data["message"], date=1, mid=1), 3)
     assert not items
+
+
+@pytest.mark.parametrize(
+    "message,draft,expected",
+    [
+        (
+            "who are you",
+            "I'm Atlas, the account owner's AI assistant.",
+            "I'm Atlas, the AI assistant for this chat.",
+        ),
+        (
+            "how are you",
+            "I'm doing well, thanks for asking! How can I help you today?",
+            "I'm doing well, thanks for asking!",
+        ),
+        (
+            "shell we go to movie",
+            "I can't join you in person.",
+            "Which movie and what time?",
+        ),
+        (
+            "why are you not replying me bro",
+            "Sorry for the delay! I've been catching up on our chat history. How can I help you today?",
+            "Sorry for the wait. I'm here now.",
+        ),
+    ],
+)
+async def test_blank_owner_conversation(continuous, message, draft, expected):
+    f = continuous
+    f.set(assistant_name="Atlas", memory=3, casual_replies=True)
+    f.draft_override = casual_draft(draft)
+    await f.batch(f.msg(text=message))
+    assert [x["text"] for x in f.sent] == [LABEL + expected], str(f.rx.cards)
+    assert not f.rx.inbox_snapshot()

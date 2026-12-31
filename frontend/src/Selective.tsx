@@ -174,9 +174,7 @@ export function Selective({
             Owner · {r.owner_name?.trim() || "No display name saved"}
             <br />
             Personal secretary ·{" "}
-            {r.secretary
-              ? "On"
-              : "Off — invitations won’t be saved. Stop polling to enable Personal secretary under Assistant identity."}
+            {r.secretary ? "On" : "Off — invitations won’t be saved."}
             <br />
             Conversation memory ·{" "}
             {r.memory
@@ -190,6 +188,31 @@ export function Selective({
             <br />
             {r.mode !== "Auto reply" && "Requires Auto reply mode."}
           </p>
+        )}
+        {p.continuous && (!r.secretary || !r.owner_name?.trim()) && (
+          <div>
+            <strong>Personal secretary setup</strong>
+            <p>
+              {locked ? "Stop polling first. " : ""}Enter the owner display
+              name, select Personal secretary and save the rule. Review the
+              saved name and status above before starting.
+            </p>
+            {!locked && (
+              <button
+                type="button"
+                className="soft"
+                onClick={() => {
+                  const field = document.querySelector<HTMLInputElement>(
+                    '#contact-rule input[name="owner_name"]',
+                  );
+                  field?.scrollIntoView({ block: "center" });
+                  field?.focus();
+                }}
+              >
+                Go to assistant identity
+              </button>
+            )}
+          </div>
         )}
         {dirty && (
           <div role="alert">
