@@ -170,7 +170,13 @@ export function Selective({
           <p>
             <b>Saved casual replies · {r.casual_replies ? "On" : "Off"}</b>
             <br />
-            Personal secretary · {r.secretary ? "On" : "Off"}
+            Saved assistant · {r.assistant_name || defaults.assistant_name} ·
+            Owner · {r.owner_name?.trim() || "No display name saved"}
+            <br />
+            Personal secretary ·{" "}
+            {r.secretary
+              ? "On"
+              : "Off — invitations won’t be saved. Stop polling to enable Personal secretary under Assistant identity."}
             <br />
             Conversation memory ·{" "}
             {r.memory

@@ -527,7 +527,10 @@ class Selective(Receiver):
             and (allowed or card["state"] == "waiting for cooldown")
         ):
             secretary.record(
-                self.s.setdefault("inbox", {}).setdefault(k, []), card, r.memory
+                self.s.setdefault("inbox", {}).setdefault(k, []),
+                card,
+                r.memory,
+                r.owner_name,
             )
         if not allowed:
             if card["state"] == "queued":
@@ -780,6 +783,7 @@ class Selective(Receiver):
                 card["state"] = "blocked"
                 return
             if self.nim:
+                out = secretary.owner_draft(payload, out)
                 reason = conversation.profile_issue(
                     payload, out.reply
                 ) or conversation.issue(payload, out)

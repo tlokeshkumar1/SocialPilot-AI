@@ -19,17 +19,29 @@ CLAIM = re.compile(
 )
 
 
-def record(items, card, depth):
+def record(items, card, depth, owner=""):
     text = chat.clean(card["text"])
     prior = items[-1] if items else None
     recent = prior and 0 <= card["date"] - prior["date"] < 900
     relay = chat.relay_request(text) or RELAY.search(text)
-    plan = chat.topic(text) == "invitation" or PLAN.search(text)
+    intent = owner_intent({"message": text, "profile": {"owner": owner}})
+    plan = (
+        intent in ("attendance", "proposal")
+        or chat.topic(text) == "invitation"
+        or (
+            PLAN.search(text)
+            and not re.search(
+                r"\b(?:recommend|suggest|reviews?|showtimes?|streaming|trailer|rating)\b",
+                text,
+            )
+        )
+    )
     if (
         recent
         and prior["kind"] == "Invitation"
         and (
             relay
+            or intent in ("attendance", "correction")
             or (
                 not text.startswith(("what is ", "who is "))
                 and (
@@ -87,6 +99,11 @@ def safe_response(data, reply):
     if not info:
         return False
     s = chat.clean(reply)
+    intent = owner_intent(data)
+    if intent in ("attendance", "correction"):
+        return grounded_status(data, reply) or reply == attendance_text(
+            intent, data["profile"]["owner"].strip() or "the account owner"
+        )
     if CLAIM.search(s):
         return False
     if info["kind"]:
@@ -95,14 +112,7 @@ def safe_response(data, reply):
             s,
         ):
             return True
-        return bool(
-            info["kind"] == "Invitation"
-            and reply.strip().endswith("?")
-            and re.fullmatch(
-                r"(?:what(?:'s| is) the plan|what (?:time|day|date|place|movie|venue)|which (?:movie|film|theatre|theater|venue|day|place)|where|when)(?: (?:and (?:what )?time|works for you|are you (?:thinking(?: of)?|planning|suggesting)|did you have in mind|would you prefer|is it|bro))?|(?:e movie|eppudu|ekkada|ye cinema|kaunsi movie|kab|kahan|kitne baje|ఏ సినిమా|ఎప్పుడు|ఎక్కడ|कब|कहाँ)",
-                s,
-            )
-        )
+        return info["kind"] == "Invitation" and logistics_question(s, reply)
     owner = re.escape(chat.clean(data["profile"]["owner"]))
     return bool(
         owner
@@ -117,5 +127,115 @@ def availability(text):
     return bool(
         re.search(
             r"\b(?:free|available|availability|busy|can .+ come)\b", chat.clean(text)
+        )
+    )
+
+
+def owner_intent(data):
+    """Bind references to the configured owner, never to a name supplied by a sender."""
+    if not data.get("profile"):
+        return ""
+    text = chat.clean(data["message"])
+    if re.fullmatch(
+        r"(?:hey )?(?:who (?:are|r) (?:you|u)|what's your name|what is your name)(?: bro)?",
+        text,
+    ):
+        return "identity"
+    owner = chat.clean(data["profile"].get("owner", ""))
+    subject = r"(?:he|she|they|your boss|your owner)"
+    if owner:
+        subject = rf"(?:{subject}|{re.escape(owner)}|{re.escape(owner.split()[0])})"
+    else:
+        subject = rf"(?:{subject}|[a-z]+)"
+    if re.fullmatch(
+        rf"(?:bro )?(?:will|can|would|could|is) {subject} (?:join(?:ing)?|come|coming|attend(?:ing)?|be there)(?: (?:for |to )?(?:the |a )?(?:movie|film|cinema|outing|dinner|party|meeting|us))?(?: bro)?",
+        text,
+    ):
+        return "attendance"
+    if re.fullmatch(
+        rf"(?:bro )?(?:i'm |i am |am |i was )?(?:asking (?:for|about)|meant|mean) {subject}(?: not (?:for )?you)?",
+        text,
+    ):
+        return "correction"
+    if re.fullmatch(
+        r"(?:hey |bro )?(?:how about|what about|shall we watch|let's watch|wanna watch|want to watch) (?:a |the )?(?:movie|film|cinema)(?: bro)?",
+        text,
+    ):
+        return "proposal"
+    return ""
+
+
+def owner_guidance(data):
+    intent = owner_intent(data)
+    return {
+        "identity": "Give just the assistant name and its relationship to profile.owner. Never call yourself the sender's assistant.",
+        "attendance": "The sender wants the owner's attendance decision. Say you cannot confirm it. Never offer research or imply a calendar check.",
+        "correction": "The sender corrected who the previous message concerns. Acknowledge the owner as the subject and leave attendance unconfirmed.",
+        "proposal": "A movie outing is proposed for the owner. Ask which movie or what time. Never discuss your own tastes, recommendations or showtimes.",
+    }.get(intent, "")
+
+
+def owner_draft(data, out):
+    """Keep grounded model wording where possible. Repair role confusion for English drafts."""
+    intent = owner_intent(data)
+    if (
+        not intent
+        or out.language != "english"
+        or out.intent != "casual"
+        or out.requires_approval
+    ):
+        return out
+    reply = chat.clean(out.reply)
+    if re.search(r"nemotron|nvidia|language model|trained by|\[github\]", reply):
+        return out
+    profile = data["profile"]
+    owner = profile["owner"].strip() or "the account owner"
+    assistant = profile["assistant"]
+    if intent == "identity":
+        if (
+            chat.clean(owner) in reply
+            and chat.clean(assistant) in reply
+            and "assistant" in reply
+            and "your assistant" not in reply
+            and "your ai" not in reply
+            and len(reply) < 90
+            and "?" not in out.reply
+        ):
+            return out
+        body = f"I'm {assistant}, {owner}'s AI assistant."
+    elif intent == "proposal":
+        if logistics_question(reply, out.reply):
+            return out
+        body = "Which movie and what time?"
+    elif grounded_status(data, out.reply):
+        return out
+    else:
+        body = attendance_text(intent, owner)
+    return out.model_copy(update={"reply": body})
+
+
+def grounded_status(data, reply):
+    owner = re.escape(chat.clean(data["profile"]["owner"]))
+    return bool(
+        owner
+        and re.fullmatch(
+            rf"(?:i (?:can't|cannot) confirm|i don't know|i'm not sure) (?:if|whether) {owner} (?:can|will|is able to) (?:join|come|attend)(?: (?:the movie|you|us))?(?: yet)?",
+            chat.clean(reply),
+        )
+    )
+
+
+def attendance_text(intent, owner):
+    if intent == "correction":
+        return f"Got it, you mean {owner}. I can't confirm attendance yet."
+    return f"I can't confirm whether {owner} can join yet."
+
+
+def logistics_question(s, reply):
+    return bool(
+        reply.strip().endswith("?")
+        and re.fullmatch(
+            r"(?:what(?:'s| is) the plan|what (?:time|day|date|place|movie|venue)|which (?:movie|film|theatre|theater|venue|day|place)|where|when)(?: (?:and (?:what )?time|works for you|are you (?:thinking(?: of)?|planning|suggesting)|did you have in mind|would you prefer|is it|bro))?|(?:e movie|eppudu|ekkada|ye cinema|kaunsi movie|kab|kahan|kitne baje|ఏ సినిమా|ఎప్పుడు|ఎక్కడ|कब|कहाँ)",
+            s,
         )
     )

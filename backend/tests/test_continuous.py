@@ -454,3 +454,73 @@ async def test_secretary_message_takeover(continuous):
     assert f.rx.rule("22").mode == "Paused"
     await f.rx.inbox_action(InboxAction(ticket=item["ticket"], action="dismiss"))
     assert not f.rx.inbox_snapshot()
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_owner_movie_thread(continuous, enabled):
+    f = continuous
+    f.set(
+        secretary=enabled,
+        owner_name="Mira",
+        assistant_name="Atlas",
+        memory=3,
+        casual_replies=True,
+        hourly=10,
+        cooldown=10,
+    )
+    turns = [
+        ("who are you ?", "Atlas here. I'm your AI assistant.", "Mira's AI assistant"),
+        (
+            "how about movie bro",
+            "Not a huge movie buff myself, but I can find showtimes.",
+            "Which movie",
+        ),
+        (
+            "bro am asking for mira not for you",
+            "How can I help you today?",
+            "you mean Mira",
+        ),
+        (
+            "will mira join movie",
+            "Will Mira join the movie? I can check her upcoming projects.",
+            "can't confirm whether Mira",
+        ),
+    ]
+    for n, (message, draft, expected) in enumerate(turns):
+        f.draft_override = casual_draft(draft)
+        await f.batch(f.msg(n + 1, mid=n + 5, text=message))
+        assert len(f.sent) == n + 1, str(f.rx.cards)
+        assert expected in f.sent[-1]["text"]
+        f.rx.s["sent"]["22"][-1] -= 11
+    if enabled:
+        (item,) = f.rx.inbox_snapshot()
+        assert item["lines"] == [x[0] for x in turns[1:]]
+    else:
+        assert f.rx.inbox_snapshot() == []
+
+
+async def test_owner_intent_boundaries():
+    from types import SimpleNamespace
+
+    from app import secretary
+
+    data = dict(
+        profile={"owner": "Mira Rao", "assistant": "Atlas"},
+        message="Will Mira join the movie?",
+    )
+    out = SimpleNamespace(
+        language="english",
+        intent="casual",
+        requires_approval=False,
+        reply="I'm not sure if Mira Rao can join the movie.",
+    )
+    assert secretary.owner_draft(data, out) is out
+    data["message"] = "will someone join movie"
+    assert not secretary.owner_intent(data)
+    data["profile"]["owner"] = ""
+    assert secretary.owner_intent(data) == "attendance"
+    data["message"] = "recommend a movie"
+    assert not secretary.owner_intent(data)
+    items = []
+    secretary.record(items, dict(text=data["message"], date=1, mid=1), 3)
+    assert not items

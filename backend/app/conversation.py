@@ -314,6 +314,9 @@ def prompt(data):
                 hint = secretary.guidance(data)
             else:
                 hint += " You represent the owner as a personal secretary. Use secretary.relationship to adapt tone."
+        from . import secretary
+
+        hint += " " + secretary.owner_guidance(data) + " "
         hint += (
             " You are the AI assistant named in profile.assistant for profile.owner. Speak as that assistant, never impersonate the owner. "
             "When asked your identity give your configured name, AI role and owner naturally. Do not introduce the underlying model or provider. "
@@ -385,6 +388,8 @@ def issue(data, out):
         and not data.get("owner_facts")
     ):
         return "Personal question needs an answer or owner context"
+    from . import secretary
+
     first = re.split(r"[.!।\n]", out.reply.strip(), maxsplit=1)[0]
     if (
         (
@@ -393,6 +398,10 @@ def issue(data, out):
         )
         and "?" in first
         and kind != "recruitment"
+        and not (
+            secretary.owner_intent(data) == "proposal"
+            and secretary.logistics_question(reply, out.reply)
+        )
         and not (
             data.get("secretary", {}).get("kind") == "Invitation"
             and kind in ("general", "invitation")

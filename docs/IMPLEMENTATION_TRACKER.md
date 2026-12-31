@@ -17,6 +17,10 @@ Current status supersedes historical entries below. Live results refer only to t
 | 11 | WhatsApp integration | BLOCKED | Eligibility and access outstanding |
 | 12 | Live deployment | BLOCKED | No hosting or public activation authorized |
 
+## Owner references and movie invitations · OFFLINE_VERIFIED
+
+Tested the identity, movie suggestion, owner correction and attendance flow in both secretary modes. The dashboard now displays the saved owner. 155 backend tests passed in the broader run, with three focused tests after the final wording changes. Frontend build and three local UI checks passed. New Telegram behavior is pending live verification.
+
 ## Personal secretary · Stages 3–6 and 8 · OFFLINE_VERIFIED
 
 Optional pinned-contact secretary mode groups invitations and messages in an encrypted owner inbox. The dashboard offers reminders and editable decisions with explicit confirmation. Only a current eligible request can receive an owner decision. No calendar or external notification integration. 152 targeted backend tests and a separate takeover test passed. Frontend build and three local UI checks passed. Live secretary behavior remains unverified.
