@@ -52,3 +52,29 @@ async def test_render_restart(monkeypatch, capsys):
     output = capsys.readouterr().out
     assert output.count("Incoming message events: 1") == 2
     assert all(s not in output for s in [token, "test-key", "private"])
+
+
+@pytest.mark.asyncio
+async def test_delivery_diagnostics(monkeypatch, capsys):
+    monkeypatch.setenv("VERIFY_TOKEN", "a" * 32)
+    monkeypatch.setenv("META_APP_SECRET", "test-key")
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app()), base_url="http://local"
+    ) as c:
+        body = b'{"private":"secret-data"}'
+        sig = "sha256=" + hmac.new(b"test-key", body, "sha256").hexdigest()
+        for header, status in [("", 403), ("bad-signature", 403), (sig, 400)]:
+            assert (
+                await c.post(
+                    PATH + "?x=sensitive",
+                    content=body,
+                    headers={"X-Hub-Signature-256": header},
+                )
+            ).status_code == status
+        assert (await c.post(PATH, content=b"x" * 1048577)).status_code == 413
+    assert capsys.readouterr().out.splitlines() == [
+        "Instagram POST 403 signature_missing",
+        "Instagram POST 403 signature_mismatch",
+        "Instagram POST 400 invalid_signed_payload",
+        "Instagram POST 413 body_too_large",
+    ]
