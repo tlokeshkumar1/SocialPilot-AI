@@ -587,3 +587,64 @@ async def test_owner_greeting(continuous, enabled, draft, expected):
     assert [x["text"] for x in f.sent] == ([LABEL + expected] if expected else []), str(
         f.rx.cards
     )
+
+
+async def test_owner_choices(continuous):
+    f = continuous
+    f.set(
+        secretary=True,
+        owner_name="Mira",
+        assistant_name="Atlas",
+        memory=3,
+        casual_replies=True,
+        hourly=10,
+        cooldown=10,
+    )
+    f.draft_override = casual_draft("Sure, Mira confirms the plan.")
+    previous = None
+    for n, (text, decision) in enumerate(
+        [
+            ("ask mira to comes outside", "okay"),
+            ("is movie okay ?", "Mira confirms the plan."),
+            ("which movie bro, first or second", "second"),
+            ("okay, at what time you choose", "7 PM"),
+        ]
+    ):
+        await f.batch(f.msg(n + 1, mid=n + 5, text=text))
+        (item,) = f.rx.inbox_snapshot()
+        assert (
+            item["ready"] and item["lines"][-1] == text and item["kind"] == "Invitation"
+        )
+        if n:
+            assert item["owner_reply"] == previous
+        assert len(f.sent) == n
+        await f.rx.inbox_action(
+            InboxAction(ticket=item["ticket"], action="send", text=decision)
+        )
+        assert f.sent[-1]["text"] == LABEL + decision
+        previous = decision
+        f.rx.s["sent"]["22"][-1] -= 11
+    assert len(f.inputs) == 2
+
+
+async def test_social_thread(continuous):
+    f = continuous
+    f.set(
+        secretary=True,
+        owner_name="Mira",
+        assistant_name="Atlas",
+        memory=3,
+        casual_replies=True,
+        cooldown=10,
+    )
+    f.draft_override = casual_draft(
+        "Atlas here. Mira is doing well, thanks for asking! How are you doing?"
+    )
+    await f.batch(f.msg(text="how are you"))
+    assert "Mira" not in f.sent[0]["text"]
+    f.rx.s["sent"]["22"][-1] -= 11
+    f.draft_override = casual_draft(
+        "Atlas here. Glad to hear things are going well! How have you been?"
+    )
+    await f.batch(f.msg(2, mid=6, text="am good"))
+    assert f.sent[-1]["text"] == LABEL + "Glad to hear things are going well!"

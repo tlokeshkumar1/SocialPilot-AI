@@ -24,6 +24,7 @@ export type Profile = {
   inbox?: {
     ticket: string;
     lines: string[];
+    owner_reply?: string;
     kind: string;
     date: number;
     due: boolean;
@@ -47,6 +48,7 @@ export type Profile = {
     string,
     {
       state: string;
+      owner_action?: boolean;
       text: string;
       wait?: number;
       ticket: string;
@@ -310,6 +312,11 @@ export function Selective({
                     <li key={i}>{line}</li>
                   ))}
                 </ul>
+                {item.owner_reply && (
+                  <p>
+                    <b>Previous owner reply</b> · {item.owner_reply}
+                  </p>
+                )}
                 {item.ready ? (
                   <form
                     onSubmit={(e) => {
@@ -332,6 +339,7 @@ export function Selective({
                     }}
                   >
                     {item.kind === "Invitation" &&
+                      !item.owner_reply &&
                       (
                         ["Accept", "Decline", "Suggest another time"] as const
                       ).map((choice) => (
@@ -730,6 +738,9 @@ export function Selective({
             <article key={c.ticket}>
               <h2>
                 {p.live ? "Pinned tester" : k} · {c.state}
+                {c.state === "accepted" &&
+                  c.owner_action &&
+                  " · Owner inbox decision"}
               </h2>
               <p>{c.text}</p>
               <small>

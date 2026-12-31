@@ -17,6 +17,10 @@ Current status supersedes historical entries below. Live results refer only to t
 | 11 | WhatsApp integration | BLOCKED | Eligibility and access outstanding |
 | 12 | Live deployment | BLOCKED | No hosting or public activation authorized |
 
+## Owner decision follow-ups · OFFLINE_VERIFIED
+
+Simulated outing, movie choice and time selection with separate owner decisions. Added brief social acknowledgments and owner-inbox delivery labels. Broader backend run passed 170 tests, followed by six focused checks with final safeguards. Frontend build and three UI tests passed. Live verification pending.
+
 ## Greeting-only replies · OFFLINE_VERIFIED
 
 Greeting-only prompts omit persona guidance. The continuous validator can extract the opening greeting from a matching assistant and owner introduction. 18 focused checks and a 40-test conversation run passed. Live delivery pending.

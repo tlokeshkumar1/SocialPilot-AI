@@ -260,6 +260,7 @@ class Selective(Receiver):
         self.stopped = True
         self.status = "Stopped · explicit start required"
         self.cards = {}
+        self.last_plans = {}
         self.jobs = set()
         self.client = None
         self.seq = max([int(time.time()), *s["high"].values(), s["offset"] or 0])
@@ -308,6 +309,7 @@ class Selective(Receiver):
     def stop(self, reason="Stopped"):
         super().stop(reason)
         self.cards.clear()
+        self.last_plans.clear()
         self.s["stop"] = True
         self.s["revision"] += 1
         self.store.save()
@@ -359,6 +361,7 @@ class Selective(Receiver):
         ):
             self.s.get("inbox", {}).pop(k, None)
         self.cards.pop(k, None)
+        self.last_plans.pop(k, None)
         self.s["history"].pop(k, None)
         self.s["rules"][k] = change.rule.model_dump()
         self.s["revision"] += 1
@@ -445,6 +448,7 @@ class Selective(Receiver):
             raise Halt("Unexpected business connection")
         if kind == "deleted_business_messages":
             self.cards.pop(k, None)
+            self.last_plans.pop(k, None)
             self.s["history"].pop(k, None)
             self.s.get("inbox", {}).pop(k, None)
             self.s["high"][k] = max([self.s["high"].get(k, 0), *m["message_ids"]])
@@ -459,6 +463,7 @@ class Selective(Receiver):
         mid = m["message_id"]
         if kind == "edited_business_message":
             self.cards.pop(k, None)
+            self.last_plans.pop(k, None)
             self.s["history"].pop(k, None)
             self.s.get("inbox", {}).pop(k, None)
             self.s["high"][k] = max(mid, self.s["high"].get(k, 0))
@@ -531,6 +536,7 @@ class Selective(Receiver):
                 card,
                 r.memory,
                 r.owner_name,
+                self.last_plans.get(k),
             )
         if not allowed:
             if card["state"] == "queued":
@@ -675,6 +681,13 @@ class Selective(Receiver):
             ):
                 card["state"] = "blocked"
                 return
+            if card.get("decision_needed"):
+                card.update(
+                    state="review required",
+                    reason="Choose a movie, time or venue in the owner inbox",
+                    reply="",
+                )
+                return
             owner = re.escape(r.owner_name.strip()) if r.owner_name.strip() else r"(?!)"
             direct_profile = re.fullmatch(
                 r"(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?"
@@ -721,6 +734,10 @@ class Selective(Receiver):
                         kind=item["kind"] if item else "",
                         notes=[x[:100] for x in item["lines"][:-1]] if item else [],
                     )
+                    if item and item.get("owner_reply"):
+                        payload["secretary"]["previous_owner_reply"] = item[
+                            "owner_reply"
+                        ]
                     while (
                         payload["secretary"]["notes"]
                         and len(
@@ -1025,6 +1042,13 @@ class Selective(Receiver):
             for item in s.get("inbox", {}).get(k, []):
                 if item["ticket"] == card.get("request_id"):
                     if card.get("owner_action"):
+                        if item["kind"] == "Invitation":
+                            self.last_plans[k] = dict(
+                                date=item["date"],
+                                mid=item["mid"],
+                                lines=item["lines"],
+                                owner_reply=card["reply"][len(LABEL) :][:90],
+                            )
                         s["inbox"][k].remove(item)
                     else:
                         item["asked"] = "?" in card["reply"]
