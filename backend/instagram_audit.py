@@ -19,9 +19,23 @@ def request(method, path, headers, body=None):
 def failure(phase, status, result):
     error = result.get("error", {})
     code = error.get("code")
-    return (
-        f"{phase} http={status} graph_code={code if type(code) is int else 'unknown'}"
-    )
+    message = str(error.get("message", "")).lower()
+    reason = "unspecified"
+    for phrase, label in [
+        ("client secret", "client_secret"),
+        ("client_secret", "client_secret"),
+        ("app secret", "app_secret"),
+        ("validating application", "application_validation"),
+        ("client id", "client_id"),
+        ("app id", "app_id"),
+        ("unsupported", "unsupported"),
+        ("temporarily", "temporary"),
+        ("unknown error", "unknown_error"),
+    ]:
+        if phrase in message:
+            reason = label
+            break
+    return f"{phase} http={status} graph_code={code if type(code) is int else 'unknown'} reason={reason} transient={error.get('is_transient') is True}"
 
 
 def audit(app_id, secret, expected_url):

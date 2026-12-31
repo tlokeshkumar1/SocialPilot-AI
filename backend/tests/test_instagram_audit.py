@@ -90,3 +90,21 @@ def test_exact_key(monkeypatch):
     with patch("instagram_render.callback_app") as cb:
         instagram_render.create_app()
         assert cb.call_args.args[1] == secret
+
+
+def test_error_category_only():
+    from instagram_audit import failure
+
+    assert (
+        failure(
+            "credentials",
+            400,
+            {
+                "error": {
+                    "code": 1,
+                    "message": "Error validating client secret: private",
+                }
+            },
+        )
+        == "credentials http=400 graph_code=1 reason=client_secret transient=False"
+    )
