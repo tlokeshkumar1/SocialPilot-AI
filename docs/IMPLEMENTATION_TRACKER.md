@@ -17,6 +17,10 @@ Current status supersedes historical entries below. Live results refer only to t
 | 11 | WhatsApp integration | BLOCKED | Eligibility and access outstanding |
 | 12 | Live deployment | BLOCKED | No hosting or public activation authorized |
 
+## GitHub sharing diagnostics · Continuous mode
+
+The dashboard shows the saved GitHub profile. A missing username stops direct requests before inference. Repeated model markers on a direct profile request resolve to one approved URL. All 28 continuous tests and frontend build passed. Telegram retest pending.
+
 ## Direct GitHub profile requests · OFFLINE_VERIFIED
 
 A missing model marker now falls back to the configured profile URL on direct English requests. All 26 continuous tests passed, including the reported wording. Live Telegram verification pending.

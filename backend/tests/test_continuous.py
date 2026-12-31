@@ -218,3 +218,24 @@ async def test_public_profile(continuous, message, reply, accepted):
         assert f.sent[0]["text"] == LABEL + reply.replace(
             " [GITHUB]", "\nhttps://github.com/sample42"
         )
+
+
+@pytest.mark.parametrize("handle", ["", "sample42"])
+async def test_business_github_link(continuous, handle):
+    f = continuous
+    f.set(casual_replies=True, github=handle)
+    f.draft_override = dict(
+        intent="business",
+        reply="Profile [GITHUB] [GITHUB]",
+        language="english",
+        confidence=0.98,
+        requires_approval=False,
+        risk_level="low",
+        suggested_action="draft",
+    )
+    await f.batch(f.msg(text="send me your github link"))
+    if handle:
+        assert [x["text"] for x in f.sent] == [LABEL + "https://github.com/sample42"]
+    else:
+        assert not f.sent and not f.inputs
+        assert "No GitHub username saved" in f.rx.cards["22"]["reason"]

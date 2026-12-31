@@ -100,3 +100,5 @@ Continuous mode alone can search a document index using integrated embedding on 
 To update, run python -m app.knowledge from backend with write access. Use read-only access at runtime when possible. Removing an entry locally excludes it from future retrieval but leaves the remote document in place. Clear old history when changing permissions.
 
 Only recognized topics and owner-related keywords are searched. Pinecone receives topic labels, never the full chat or tester ID. Only matching, locally approved text is eligible for NVIDIA. Missing settings, timeouts, low relevance and oversize context fall back to the regular profile. Routing uses keywords and recent context and can miss paraphrases.
+
+The continuous dashboard displays the saved profile. If sharing is off, stop polling and save a username without a URL. A fresh direct request is required. Repeated link markers on a direct request resolve to a single approved URL.

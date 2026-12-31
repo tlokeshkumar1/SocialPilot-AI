@@ -597,6 +597,23 @@ class Selective(Receiver):
             ):
                 card["state"] = "blocked"
                 return
+            owner = re.escape(r.owner_name.strip()) if r.owner_name.strip() else r"(?!)"
+            direct_profile = re.fullmatch(
+                r"(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?"
+                r"(?:(?:share|send|show|give)(?:\s+me)?\s+)?"
+                rf"(?:(?:your|his|her|their|the|{owner}(?:['’]s)?)\s+)?"
+                r"git\s*hub(?:\s+(?:profile|account))?(?:\s+(?:link|url))?"
+                r"(?:\s+please)?[?!.]*",
+                " ".join(text.split()),
+                re.I,
+            )
+            if self.nim and direct_profile and not r.github:
+                card.update(
+                    state="review required",
+                    reply="",
+                    reason="No GitHub username saved for this contact. Stop polling, save Shareable GitHub username and request a new message",
+                )
+                return
             if self.nim:
                 payload = dict(
                     message=text,
@@ -686,19 +703,7 @@ class Selective(Receiver):
                         out = shortened
             github_request = bool(r.github and re.search(r"\bgit\s*hub\b", text, re.I))
             reply = out.reply.strip()
-            # A direct profile request should still work when the model
-            # discusses its own identity and omits the link placeholder.
-            owner = re.escape(r.owner_name.strip()) if r.owner_name.strip() else r"(?!)"
-            direct_profile = github_request and re.fullmatch(
-                r"(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?"
-                r"(?:(?:share|send|show|give)(?:\s+me)?\s+)?"
-                rf"(?:(?:your|his|her|their|the|{owner}(?:['’]s)?)\s+)?"
-                r"git\s*hub(?:\s+(?:profile|account))?(?:\s+(?:link|url))?"
-                r"(?:\s+please)?[?!.]*",
-                " ".join(text.split()),
-                re.I,
-            )
-            fallback = direct_profile and "[GITHUB]" not in reply
+            fallback = direct_profile and r.github and reply.count("[GITHUB]") != 1
             if fallback:
                 reply = "https://github.com/" + r.github
             elif "[GITHUB]" in reply:

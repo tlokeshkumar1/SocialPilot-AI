@@ -151,7 +151,13 @@ export function Selective({
         </p>
         {p.continuous && (
           <p>
-            <b>Saved casual replies · {r.casual_replies ? "On" : "Off"}</b>{" "}
+            <b>Saved casual replies · {r.casual_replies ? "On" : "Off"}</b>
+            <br />
+            Saved GitHub profile ·{" "}
+            {r.github
+              ? `https://github.com/${r.github}`
+              : "Sharing off — no username saved"}
+            <br />
             {r.mode !== "Auto reply" && "Requires Auto reply mode."}
           </p>
         )}
