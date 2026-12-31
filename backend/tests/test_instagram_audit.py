@@ -1,5 +1,6 @@
 import json
 from unittest.mock import patch
+from urllib.parse import parse_qs
 
 import pytest
 
@@ -47,60 +48,45 @@ def test_audit(status, data, expected, capsys):
     with patch("instagram_audit.http.client.HTTPSConnection") as factory:
         conn = factory.return_value
         response = conn.getresponse.return_value
-        response.status = status
-        response.read.return_value = json.dumps(data).encode()
-        result = audit("123456", "private", "https://example.org/cb")
+        from unittest.mock import PropertyMock
+
+        type(response).status = PropertyMock(side_effect=[200, status])
+        response.read.side_effect = [
+            b'{"access_token":"temporary"}',
+            json.dumps(data).encode(),
+        ]
+        secret = " private+%#&|=@✓ "
+        result = audit("123456", secret, "https://example.org/cb")
         assert expected in result
-        factory.assert_called_once_with("graph.facebook.com", timeout=7)
-        assert conn.request.call_count == 1
-        assert conn.request.call_args.args == ("GET", "/v27.0/123456/subscriptions")
+        first, last = conn.request.call_args_list
+        assert first.args == ("POST", "/v27.0/oauth/access_token")
+        assert parse_qs(first.kwargs["body"].decode())["client_secret"] == [secret]
+        assert last.kwargs["headers"]["Authorization"] == "Bearer temporary"
         assert "private" not in result + capsys.readouterr().out
-        conn.close.assert_called_once()
+        assert conn.close.call_count == 2
 
 
 @pytest.mark.parametrize(
-    "value,kind",
+    "data",
     [
-        ("••••••••", "masked"),
-        ("a b", "embedded_whitespace"),
-        ("key_name-test", "plain"),
-        ("META_APP_SECRET='" + ("d" * 32) + "'", "wrapped"),
-        ("abc|123", "unexpected_delimiter"),
-        ("\u200b" + "e" * 32, "wrapped"),
-        ("a\u200b", "non_ascii"),
-        ("EAA" + "f" * 90, "possible_access_token"),
+        {"error": {"message": "private", "code": 101}},
+        {"access_token": "bad\r\nprivate"},
     ],
 )
-def test_key_classification(value, kind):
-    from instagram_audit import prepare_key
-
-    key, label = prepare_key(value)
-    assert label == kind
-    if kind == "wrapped":
-        assert len(key) == 32
-    else:
-        assert key == value
+def test_fail_closed(data):
+    with patch("instagram_audit.request", return_value=(200, data)) as send:
+        result = audit("123456", "private", "https://example.org")
+        assert result.startswith("credentials") and "private" not in result
+        assert send.call_count == 1
 
 
-@pytest.mark.parametrize(
-    "response,normalized",
-    [
-        ("app_authenticated callback_match=True active=True messages=True", True),
-        ("http=401", False),
-        ("app_authenticated callback_match=False active=True messages=True", False),
-    ],
-)
-def test_wrapper_needs_confirmation(response, normalized, monkeypatch):
+def test_exact_key(monkeypatch):
     import instagram_render
 
-    secret = "d" * 32
-    monkeypatch.setenv("VERIFY_TOKEN", "t" * 32)
-    monkeypatch.setenv("RENDER_EXTERNAL_URL", "https://example.org")
-    monkeypatch.setenv("SOCIALPILOT_AUDIT_META_ID", "123456")
-    monkeypatch.setenv("META_APP_SECRET", repr(secret))
-    with (
-        patch.object(instagram_render, "audit", return_value=response),
-        patch.object(instagram_render, "callback_app") as app,
-    ):
+    secret = " 'private&+|#' "
+    monkeypatch.setenv("META_APP_SECRET", secret)
+    monkeypatch.setenv("VERIFY_TOKEN", "x" * 30)
+    monkeypatch.delenv("SOCIALPILOT_AUDIT_META_ID", raising=False)
+    with patch("instagram_render.callback_app") as cb:
         instagram_render.create_app()
-        assert app.call_args.args[1] == (secret if normalized else repr(secret))
+        assert cb.call_args.args[1] == secret

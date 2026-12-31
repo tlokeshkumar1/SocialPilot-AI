@@ -3,56 +3,56 @@
 import http.client
 import json
 import re
+from urllib.parse import urlencode
 
 
-def prepare_key(raw):
-    """Recognize only explicit copy/paste wrappers. Never log credential material."""
-    if re.fullmatch(r"[•●*·]+", raw):
-        return raw, "masked"
-    if raw.lower().startswith(("eaa", "igq", "iga")) and len(raw) > 60:
-        return raw, "possible_access_token"
-    value = raw.removeprefix("META_APP_SECRET=").strip()
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
-        value = value[1:-1].strip()
-    value = value.strip("﻿​‎‏").strip()
-    if value != raw and re.fullmatch("[a-fA-F0-9]{32}", value):
-        return value, "wrapped"
-    if not raw.isascii():
-        return raw, "non_ascii"
-    if any(c.isspace() for c in raw):
-        return raw, "embedded_whitespace"
-    if not re.fullmatch(r"[A-Za-z0-9._~-]+", raw):
-        return raw, "unexpected_delimiter"
-    return raw, "plain"
+def request(method, path, headers, body=None):
+    conn = http.client.HTTPSConnection("graph.facebook.com", timeout=7)
+    try:
+        conn.request(method, path, body=body, headers=headers)
+        response = conn.getresponse()
+        return response.status, json.loads(response.read(262144))
+    finally:
+        conn.close()
+
+
+def failure(phase, status, result):
+    error = result.get("error", {})
+    code = error.get("code")
+    return (
+        f"{phase} http={status} graph_code={code if type(code) is int else 'unknown'}"
+    )
 
 
 def audit(app_id, secret, expected_url):
     if not re.fullmatch(r"[0-9]{5,24}", app_id):
         return "invalid_app_id_format"
-    if prepare_key(secret)[1] != "plain":
-        return "invalid_key_format"
-    conn = http.client.HTTPSConnection("graph.facebook.com", timeout=7)
+    phase = "credentials"
     try:
-        # App access token travels only over TLS to Meta, never in a URL.
-        conn.request(
+        body = urlencode(
+            dict(
+                client_id=app_id, client_secret=secret, grant_type="client_credentials"
+            )
+        ).encode("ascii")
+        status, result = request(
+            "POST",
+            "/v27.0/oauth/access_token",
+            {"Content-Type": "application/x-www-form-urlencoded"},
+            body,
+        )
+        if status != 200 or "error" in result:
+            return failure(phase, status, result)
+        token = result.get("access_token")
+        if not isinstance(token, str) or not re.fullmatch(r"[!-~]+", token):
+            return "credentials unexpected_response"
+        phase = "subscriptions"
+        status, result = request(
             "GET",
             f"/v27.0/{app_id}/subscriptions",
-            headers={
-                "Authorization": f"Bearer {app_id}|{secret}",
-                "Accept": "application/json",
-            },
+            {"Authorization": "Bearer " + token},
         )
-        response = conn.getresponse()
-        if response.status != 200:
-            status = response.status
-            try:
-                code = json.loads(response.read(65536))["error"]["code"]
-            except (ValueError, KeyError, TypeError):
-                code = None
-            return (
-                f"http={status} graph_code={code if type(code) is int else 'unknown'}"
-            )
-        result = json.loads(response.read(262144))
+        if status != 200 or "error" in result:
+            return failure(phase, status, result)
         rows = result["data"]
         if not isinstance(rows, list):
             return "unexpected_response"
@@ -80,6 +80,4 @@ def audit(app_id, secret, expected_url):
         AttributeError,
         RecursionError,
     ):
-        return "unavailable"
-    finally:
-        conn.close()
+        return phase + " unavailable"

@@ -154,8 +154,8 @@ def main():
     args = parser.parse_args()
     secret = None
     if args.probe:
-        secret = getpass.getpass("Meta App Secret (hidden, local only): ").strip()
-        if not secret:
+        secret = getpass.getpass("Meta App Secret (hidden, local only): ")
+        if not secret.strip():
             raise SystemExit("Missing signing secret")
     token = secrets.token_urlsafe(32)
     server = uvicorn.Server(
