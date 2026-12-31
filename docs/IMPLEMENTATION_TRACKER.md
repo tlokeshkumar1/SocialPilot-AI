@@ -17,6 +17,10 @@ Current status supersedes historical entries below. Live results refer only to t
 | 11 | WhatsApp integration | BLOCKED | Eligibility and access outstanding |
 | 12 | Live deployment | BLOCKED | No hosting or public activation authorized |
 
+## Continuous follow-ups · OFFLINE_VERIFIED
+
+The pinned auto-reply session now keeps one pending message through eligible cooldowns and checks new updates before release. Memory depth controls recent delivered pairs and temporary unanswered fragments. Owner takeover cancels waiting. Check-ins, relay requests, invitations and contextual clarifications have targeted tests. 148 backend tests plus two additional memory and takeover cases passed. Frontend build and two local UI tests passed. Live timing and model quality remain unverified.
+
 ## Assistant role and casual replies · OFFLINE_VERIFIED
 
 The owner confirmed live GitHub delivery. Direct requests now drop misleading ownership wording. A greeting may retain its validated opening before a configured assistant introduction. Live meal and invitation drafts distinguish AI capabilities from owner decisions. Continuous casual checks still apply. The reason for the skipped outing update is unknown. 78 targeted tests passed with mocked delivery. Live retest pending.

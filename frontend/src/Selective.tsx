@@ -158,6 +158,11 @@ export function Selective({
           <p>
             <b>Saved casual replies · {r.casual_replies ? "On" : "Off"}</b>
             <br />
+            Conversation memory ·{" "}
+            {r.memory
+              ? r.memory + " recent turns"
+              : "Off — set Remembered turns before starting"}
+            <br />
             Saved GitHub profile ·{" "}
             {r.github
               ? `https://github.com/${r.github}`
@@ -529,7 +534,13 @@ export function Selective({
                 {c.intent && c.intent + " · "}
                 {c.language?.replace("_", " ")}
               </small>
-              {c.wait !== undefined && (
+              {c.state === "waiting for cooldown" && (
+                <p>
+                  Waiting {c.wait ?? 0}s. Only the latest message will be
+                  considered after cooldown. A newer message replaces it.
+                </p>
+              )}
+              {c.state !== "waiting for cooldown" && c.wait !== undefined && (
                 <p>
                   {p.live
                     ? "Message skipped. No reply queued. "

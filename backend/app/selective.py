@@ -382,6 +382,10 @@ class Selective(Receiver):
                 card["state"] = (
                     "hourly limit reached"
                     if len(recent) >= r.hourly
+                    else "waiting for cooldown"
+                    if self.continuous
+                    and r.mode == "Auto reply"
+                    and card["retry_at"] - card["date"] < 300
                     else "cooldown active"
                 )
             return False
@@ -450,7 +454,7 @@ class Selective(Receiver):
         if sender.get("id") != int(k):
             return
         self.s["high"][k] = mid
-        self.cards.pop(k, None)
+        previous = self.cards.pop(k, None)
         text = m.get("text", "").strip()
         if (
             not text
@@ -470,6 +474,26 @@ class Selective(Receiver):
             state="queued",
             reply="",
         )
+        if (
+            self.continuous
+            and r.memory
+            and previous
+            and previous["state"]
+            in (
+                "queued",
+                "waiting for cooldown",
+                "generating",
+                "waiting for takeover",
+                "review required",
+            )
+            and 0 <= card["date"] - previous["date"] < 180
+            and self.safe(previous["text"])
+            and ai.classify(previous["text"]) == "unknown"
+        ):
+            fragments = previous.get("fragments", [])[:]
+            if conversation.clean(previous["text"]) != conversation.clean(text):
+                fragments.append(previous["text"][:100])
+            card["fragments"] = fragments[-min(3, r.memory) :]
         self.cards[k] = card
         if not self.eligible(k, card):
             if card["state"] == "queued":
@@ -479,6 +503,11 @@ class Selective(Receiver):
 
     async def batch(self):
         args = dict(timeout=15, limit=50, allowed_updates=list(UPDATES))
+        for card in self.cards.values():
+            if card["state"] == "waiting for cooldown":
+                args["timeout"] = min(
+                    args["timeout"], max(0, math.ceil(card["retry_at"] - time.time()))
+                )
         if self.offset is not None:
             args["offset"] = self.offset
         updates = await self.call(self.client, "getUpdates", **args)
@@ -499,6 +528,18 @@ class Selective(Receiver):
             self.s["connection"] = self.connection
             if updates:
                 self.store.save()
+        # Apply newer updates and owner pauses before releasing a pending turn.
+        for k, card in list(self.cards.items()):
+            if (
+                card["state"] == "waiting for cooldown"
+                and time.time() >= card["retry_at"]
+            ):
+                card.pop("retry_at")
+                card["state"] = "queued"
+                if self.eligible(k, card):
+                    todo.append((k, card))
+                elif card["state"] == "queued":
+                    card["state"] = "expired or ineligible"
         for k, card in todo:
             if self.eligible(k, card):
                 if len(self.jobs) >= 8:
@@ -629,6 +670,16 @@ class Selective(Receiver):
                         github=r.github,
                     ),
                 )
+                if card.get("fragments"):
+                    payload["unanswered"] = list(card["fragments"])
+                    while (
+                        payload["unanswered"]
+                        and len(json.dumps(payload, ensure_ascii=False))
+                        > ai.cfg.input_limit
+                    ):
+                        payload["unanswered"].pop(0)
+                    if not payload["unanswered"]:
+                        payload.pop("unanswered")
                 while (
                     payload["history"]
                     and len(json.dumps(payload, ensure_ascii=False))
@@ -879,8 +930,11 @@ class Selective(Receiver):
             card["state"] = "accepted" if self.live else "simulated"
             depth = self.rule(k).memory
             if depth:
+                turn = card["text"][:90]
+                if card.get("fragments"):
+                    turn = " / ".join(card["fragments"] + [turn])[-180:]
                 s["history"][k] = (
-                    s["history"].get(k, []) + [[card["text"][:90], card["reply"][:90]]]
+                    s["history"].get(k, []) + [[turn, card["reply"][:90]]]
                 )[-depth:]
         self.store.save()
 

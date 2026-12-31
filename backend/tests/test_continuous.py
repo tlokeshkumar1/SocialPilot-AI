@@ -47,7 +47,7 @@ async def test_multiple_messages(continuous):
     await f.batch(f.msg(text="job"))
     assert len(f.sent) == 1
     await f.batch(f.msg(2, mid=6, text="job"))
-    assert f.rx.cards["22"]["state"] == "cooldown active"
+    assert f.rx.cards["22"]["state"] == "waiting for cooldown"
     assert len(f.inputs) == 1
     f.rx.s["sent"]["22"][0] -= 11
     # Exercise two distinct replies. Repeated drafts have their own hold test.
@@ -270,3 +270,95 @@ async def test_business_github_link(continuous, handle, draft):
     else:
         assert not f.sent and not f.inputs
         assert "No GitHub username saved" in f.rx.cards["22"]["reason"]
+
+
+def casual_draft(reply):
+    return dict(
+        intent="casual",
+        reply=reply,
+        language="english",
+        confidence=0.97,
+        requires_approval=False,
+        risk_level="low",
+        suggested_action="draft",
+    )
+
+
+async def test_pending_context(continuous):
+    f = continuous
+    f.set(memory=3, cooldown=10, hourly=5, casual_replies=True)
+    f.draft_override = casual_draft("I can't come out.")
+    await f.batch(f.msg(text="shell we go out"))
+    assert len(f.sent) == 1, str(f.rx.cards)
+    await f.batch(f.msg(2, mid=6, text="movie"))
+    await f.batch(f.msg(3, mid=7, text="movie ?"), f.msg(4, mid=8, text="bro"))
+    assert len(f.inputs) == 1
+    card = f.rx.cards["22"]
+    assert card["state"] == "waiting for cooldown"
+    f.rx.s["sent"]["22"][0] -= 11
+    card["retry_at"] -= 11
+    f.draft_override = casual_draft("Which movie were you thinking of?")
+    await f.batch()
+    assert f.inputs[-1]["unanswered"] == ["movie ?"]
+    assert f.inputs[-1]["history"][0][0] == "shell we go out"
+    assert len(f.sent) == 2, str(card)
+    assert f.sent[-1]["reply_parameters"]["message_id"] == 8
+    await f.batch()
+    assert len(f.sent) == 2
+
+
+async def test_followup_review(continuous):
+    f = continuous
+    f.set(memory=3, casual_replies=True)
+    f.draft_override = casual_draft("Sure, sounds good. Where are we going?")
+    await f.batch(f.msg(text="shell we go out"))
+    assert not f.sent
+    f.draft_override = casual_draft("Which movie do you mean?")
+    await f.batch(f.msg(2, mid=6, text="movie ?"))
+    assert len(f.sent) == 1, str(f.rx.cards)
+    assert f.inputs[-1]["history"] == []
+    assert f.inputs[-1]["unanswered"] == ["shell we go out"]
+
+
+@pytest.mark.parametrize(
+    "text,reply,ok",
+    [
+        ("how are yo", "I'm fine, thanks!", True),
+        ("how are u", "I'm doing well.", True),
+        ("how are you", "I'm fine. I'll come.", False),
+        ("tell lokesh that we will go outside", "I'll tell him.", False),
+        (
+            "tell lokesh that we will go outside",
+            "I can't notify Lokesh separately about the outing.",
+            True,
+        ),
+    ],
+)
+async def test_chat_turn(continuous, text, reply, ok):
+    f = continuous
+    f.set(casual_replies=True, memory=3)
+    f.draft_override = casual_draft(reply)
+    await f.batch(f.msg(text=text))
+    assert bool(f.sent) == ok, str(f.rx.cards)
+
+
+@pytest.mark.parametrize("cancel", [True, False])
+async def test_pending_consent_and_memory_zero(continuous, cancel):
+    f = continuous
+    f.set(memory=0, cooldown=10, hourly=5, casual_replies=True)
+    f.rx.s["sent"]["22"] = [time.time()]
+    f.draft_override = casual_draft("Thanks for checking in!")
+    await f.batch(f.msg(text="hello"), f.msg(2, mid=6, text="how are u"))
+    card = f.rx.cards["22"]
+    assert not f.inputs and "fragments" not in card
+    f.rx.s["sent"]["22"][0] -= 11
+    card["retry_at"] -= 11
+    if cancel:
+        event = f.msg(3, mid=7, text="owner reply")
+        event["business_message"]["from"]["id"] = f.rx.owner
+        await f.batch(event)
+        assert not f.sent and not f.inputs
+    else:
+        await f.batch()
+        assert len(f.sent) == 1
+        assert not f.inputs[0]["history"] and "unanswered" not in f.inputs[0]
