@@ -102,3 +102,11 @@ To update, run python -m app.knowledge from backend with write access. Use read-
 Only recognized topics and owner-related keywords are searched. Pinecone receives topic labels, never the full chat or tester ID. Only matching, locally approved text is eligible for NVIDIA. Missing settings, timeouts, low relevance and oversize context fall back to the regular profile. Routing uses keywords and recent context and can miss paraphrases.
 
 The continuous dashboard displays the saved profile. If sharing is off, stop polling and save a username without a URL. A fresh direct request is required. Repeated link markers on a direct request resolve to a single approved URL.
+
+### Personal secretary for the pinned tester
+
+Stop polling. In Assistant identity, enable Personal secretary, enter the owner display name and choose a relationship for tone. Set Remembered turns to 3, save and verify the status before starting. Start with Draft only to check the model. Auto reply with casual replies enabled allows a limited set of low-risk, model-generated logistics questions and acknowledgments. Personal secretary is off by default.
+
+The inbox groups likely invitation details for up to 15 minutes between updates. It keeps at most 15 requests in the encrypted local profile. Each request retains the most recent sender lines up to the configured memory depth. These messages may be shared with NVIDIA for drafting. Routing uses language patterns and may miss or misgroup a message. Check the original conversation before deciding. The dashboard shows raw sender text and a ten-minute reminder when due. There is no background push service or calendar lookup. Disabling secretary mode, disabling or excluding the contact, changing owner name, and inbound edits or deletions clear the contact inbox. Dismiss removes an individual request.
+
+Only the current eligible request can receive a new owner-authored decision. Accept, Decline and Suggest another time prepare editable text. Review and send requires a separate confirmation. The normal five-minute message age limit, cooldown, hourly limit, permission refresh, pause, takeover and uncertain-delivery rules apply. Older entries are read-only apart from reminder and dismissal. Respond directly in Telegram if the decision window has closed. A reminder does not extend that window. Never resend an uncertain decision.

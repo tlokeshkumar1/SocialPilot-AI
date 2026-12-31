@@ -8,7 +8,7 @@ from test_selective import Lab
 
 from app import db
 from app.polling import Halt
-from app.selective import LABEL, Selective
+from app.selective import LABEL, InboxAction, Selective
 
 pytestmark = pytest.mark.asyncio
 
@@ -362,3 +362,95 @@ async def test_pending_consent_and_memory_zero(continuous, cancel):
         await f.batch()
         assert len(f.sent) == 1
         assert not f.inputs[0]["history"] and "unanswered" not in f.inputs[0]
+
+
+async def test_secretary_invitation(continuous):
+    from fastapi import HTTPException
+
+    from app import conversation
+
+    f = continuous
+    f.set(
+        secretary=True,
+        owner_name="Mira",
+        memory=3,
+        relationship="Friend",
+        casual_replies=True,
+        hourly=10,
+        cooldown=10,
+    )
+    for n, (text, reply) in enumerate(
+        [
+            ("shall we go out?", "What's the plan?"),
+            ("movie", "Which movie and what time?"),
+            ("Tomorrow at 6 PM", "Request saved for review."),
+        ]
+    ):
+        f.draft_override = casual_draft(reply)
+        await f.batch(f.msg(n + 1, mid=n + 5, text=text))
+        assert len(f.sent) == n + 1, str(f.rx.cards)
+        assert "personal secretary" in conversation.prompt(f.inputs[-1])
+        f.rx.s["sent"]["22"][-1] -= 12
+    assert f.inputs[-1]["secretary"]["notes"] == ["shall we go out?", "movie"]
+    (item,) = f.rx.inbox_snapshot()
+    assert item["ready"] and item["lines"][-1] == "Tomorrow at 6 PM"
+    decision = InboxAction(
+        ticket=item["ticket"], action="send", text="Mira confirms tomorrow at six."
+    )
+    await f.rx.inbox_action(decision)
+    assert len(f.sent) == 4 and f.sent[-1]["text"] == LABEL + decision.text
+    assert not f.rx.inbox_snapshot()
+    with pytest.raises(HTTPException):
+        await f.rx.inbox_action(decision)
+
+
+async def test_secretary_review(continuous):
+    from fastapi import HTTPException
+
+    f = continuous
+    f.set(secretary=True, owner_name="Mira", memory=3, casual_replies=True)
+    f.draft_override = casual_draft("Sure, Mira will come.")
+    await f.batch(f.msg(text="shall we go out"))
+    assert not f.sent
+    (item,) = f.rx.inbox_snapshot()
+    await f.rx.inbox_action(InboxAction(ticket=item["ticket"], action="remind"))
+    assert f.rx.inbox_snapshot()[0]["remind"] > time.time()
+    f.draft_override = casual_draft("I'm not sure if Mira has eaten.")
+    await f.batch(f.msg(2, mid=6, text="Have you eaten lunch?"))
+    assert len(f.sent) == 1, str(f.rx.cards)
+    with pytest.raises(HTTPException):
+        await f.rx.inbox_action(
+            InboxAction(ticket=item["ticket"], action="send", text="Yes")
+        )
+    f.set(mode="Disabled")
+    assert not f.rx.inbox_snapshot()
+
+
+async def test_secretary_message_takeover(continuous):
+    from fastapi import HTTPException
+
+    f = continuous
+    f.set(secretary=True, owner_name="Mira", memory=3, casual_replies=True, cooldown=10)
+    f.draft_override = casual_draft("Message saved for review.")
+    await f.batch(f.msg(text="Tell Mira to call me back"))
+    (item,) = f.rx.inbox_snapshot()
+    assert item["kind"] == "Message"
+    assert len(f.sent) == 1, str(f.rx.cards)
+    decision = InboxAction(
+        ticket=item["ticket"], action="send", text="Mira can call later."
+    )
+    with pytest.raises(HTTPException):
+        await f.rx.inbox_action(decision)
+    f.rx.s["sent"]["22"][-1] -= 12
+    action = asyncio.create_task(f.rx.inbox_action(decision))
+    await asyncio.sleep(0)
+    assert f.rx.cards["22"]["state"] == "waiting for takeover"
+    event = f.msg(2, mid=6, text="I am handling it")
+    event["business_message"]["from"]["id"] = f.rx.owner
+    await f.batch(event)
+    with pytest.raises(HTTPException):
+        await action
+    assert len(f.sent) == 1
+    assert f.rx.rule("22").mode == "Paused"
+    await f.rx.inbox_action(InboxAction(ticket=item["ticket"], action="dismiss"))
+    assert not f.rx.inbox_snapshot()

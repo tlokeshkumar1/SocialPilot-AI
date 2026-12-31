@@ -1,5 +1,5 @@
 import { useState } from "react";
-const defaults = {
+export const defaults = {
   mode: "Disabled",
   excluded: false,
   simple_greetings: false,
@@ -8,6 +8,8 @@ const defaults = {
   owner_name: "",
   public_facts: "",
   github: "",
+  secretary: false,
+  relationship: "Other",
   instructions: "",
   language: "match",
   memory: 0,
@@ -19,6 +21,16 @@ const defaults = {
 };
 type Rule = typeof defaults;
 export type Profile = {
+  inbox?: {
+    ticket: string;
+    lines: string[];
+    kind: string;
+    date: number;
+    due: boolean;
+    remind?: number;
+    ready: boolean;
+    wait: number;
+  }[];
   safety?: boolean;
   checks?: number;
   stopped: boolean;
@@ -158,6 +170,8 @@ export function Selective({
           <p>
             <b>Saved casual replies · {r.casual_replies ? "On" : "Off"}</b>
             <br />
+            Personal secretary · {r.secretary ? "On" : "Off"}
+            <br />
             Conversation memory ·{" "}
             {r.memory
               ? r.memory + " recent turns"
@@ -239,6 +253,122 @@ export function Selective({
         ))}
       </article>
       <p role="status">{notice}</p>
+      {p.continuous && r.secretary && (
+        <article>
+          <h2>Owner inbox · {p.inbox?.length ?? 0} pending</h2>
+          {!p.inbox?.length && (
+            <p>New invitations and messages will appear here.</p>
+          )}
+          {p.inbox
+            ?.slice()
+            .reverse()
+            .map((item) => (
+              <section key={item.ticket}>
+                <h3>
+                  {item.kind} · Pinned tester ·{" "}
+                  {new Date(item.date * 1000).toLocaleString()}
+                </h3>
+                {item.due ? (
+                  <strong role="alert">Reminder due</strong>
+                ) : item.remind ? (
+                  <p>
+                    Reminder at{" "}
+                    {new Date(item.remind * 1000).toLocaleTimeString()}
+                  </p>
+                ) : null}
+                <ul>
+                  {item.lines.map((line, i) => (
+                    <li key={i}>{line}</li>
+                  ))}
+                </ul>
+                {item.ready ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const text = String(
+                        new FormData(e.currentTarget).get("answer") ?? "",
+                      ).trim();
+                      if (
+                        text &&
+                        confirm(
+                          "Send this real Telegram reply to the pinned tester?\nAI assistant · " +
+                            text,
+                        )
+                      )
+                        void run("selective/inbox", {
+                          ticket: item.ticket,
+                          action: "send",
+                          text,
+                        });
+                    }}
+                  >
+                    {item.kind === "Invitation" &&
+                      (
+                        ["Accept", "Decline", "Suggest another time"] as const
+                      ).map((choice) => (
+                        <button
+                          type="button"
+                          className="soft"
+                          key={choice}
+                          onClick={(e) => {
+                            const field =
+                              e.currentTarget.form!.elements.namedItem(
+                                "answer",
+                              ) as HTMLTextAreaElement;
+                            field.value =
+                              choice === "Accept"
+                                ? r.owner_name + " confirms the plan."
+                                : choice === "Decline"
+                                  ? r.owner_name + " can't make it."
+                                  : "Would another time work for you?";
+                            field.focus();
+                          }}
+                        >
+                          {choice}
+                        </button>
+                      ))}
+                    <label>
+                      Write or edit your reply
+                      <textarea required maxLength={600} name="answer" />
+                    </label>
+                    <button>Review and send</button>
+                  </form>
+                ) : (
+                  <p>
+                    {item.wait > 0
+                      ? "Cooldown · " + item.wait + "s"
+                      : "Replies require the latest eligible message. You can also reply in Telegram."}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  className="soft"
+                  onClick={() =>
+                    void run("selective/inbox", {
+                      ticket: item.ticket,
+                      action: "remind",
+                    })
+                  }
+                >
+                  Remind in 10 min
+                </button>
+                <button
+                  type="button"
+                  className="soft"
+                  onClick={() => {
+                    if (confirm("Dismiss this request without sending?"))
+                      void run("selective/inbox", {
+                        ticket: item.ticket,
+                        action: "dismiss",
+                      });
+                  }}
+                >
+                  Dismiss
+                </button>
+              </section>
+            ))}
+        </article>
+      )}
       <div className="panes">
         <article>
           <h2>Contact rules</h2>
@@ -315,12 +445,25 @@ export function Selective({
                     : typeof val === "boolean"
                       ? (key === "casual_replies" &&
                           (locked || !p.continuous)) ||
-                        (key === "simple_greetings" && locked)
+                        (key === "simple_greetings" && locked) ||
+                        (key === "secretary" && (locked || !p.continuous))
                         ? !!r[key]
                         : form.has(key)
                       : (form.get(key) ?? r[key as keyof Rule]),
                 ]),
               );
+              if (
+                !locked &&
+                rule.secretary &&
+                !rule.excluded &&
+                !["Disabled", "Paused"].includes(String(rule.mode)) &&
+                (!Number(rule.memory) || !String(rule.owner_name ?? "").trim())
+              ) {
+                show(
+                  "Personal secretary needs an owner display name and at least one remembered turn.",
+                );
+                return;
+              }
               void run("selective/rule", {
                 contact: id,
                 rule,
@@ -402,6 +545,36 @@ export function Selective({
             {p.live && (
               <fieldset disabled={locked}>
                 <legend>Assistant identity for this contact</legend>
+                {p.continuous && (
+                  <>
+                    <label>
+                      <input
+                        type="checkbox"
+                        name="secretary"
+                        defaultChecked={!!r.secretary}
+                      />{" "}
+                      Personal secretary
+                    </label>
+                    <small>
+                      Requires an owner name and 1–3 remembered turns. Saves up
+                      to 15 requests locally. Turning this off clears the inbox.
+                      Reminders appear on this dashboard only.
+                    </small>
+                    <label>
+                      Relationship
+                      <select
+                        name="relationship"
+                        defaultValue={r.relationship ?? "Other"}
+                      >
+                        {["Friend", "Colleague", "Recruiter", "Other"].map(
+                          (x) => (
+                            <option key={x}>{x}</option>
+                          ),
+                        )}
+                      </select>
+                    </label>
+                  </>
+                )}
                 <p>
                   These fields go to NVIDIA and may be shared with this tester.
                   Leave private information out.

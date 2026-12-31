@@ -237,7 +237,16 @@ def profile_issue(data, reply):
         return "Follow-up could accept a plan"
 
     kind = topic(data["message"])
-    if kind in ("meal", "invitation") and not assistant_boundary(kind, reply):
+    if data.get("secretary"):
+        from . import secretary
+
+        if secretary.CLAIM.search(normalized) and (
+            data["secretary"]["kind"]
+            or kind in ("meal", "invitation")
+            or secretary.availability(data["message"])
+        ):
+            return "Owner decision or personal update required"
+    elif kind in ("meal", "invitation") and not assistant_boundary(kind, reply):
         return "No verified owner update or attendance decision. Review personal reply"
     if re.search(
         r"\b(?:i(?:'ve| have)? (?:already |just )?(?:ate|eaten|had lunch|had dinner)|i'd love to (?:come|join)|i'm (?:on my way|coming))\b",
@@ -294,6 +303,17 @@ def prompt(data):
             hint = "Resolve this short follow-up against the last specific topic. A nudge continues the thread. Ask one relevant clarifying question if ambiguous. Never agree to plans. "
         elif kind == "family":
             hint = "Do not assume family updates. Require review. "
+        if data.get("secretary"):
+            from . import secretary
+
+            if (
+                data["secretary"]["kind"]
+                or kind in ("meal", "invitation", "location", "activity", "family")
+                or secretary.availability(data["message"])
+            ):
+                hint = secretary.guidance(data)
+            else:
+                hint += " You represent the owner as a personal secretary. Use secretary.relationship to adapt tone."
         hint += (
             " You are the AI assistant named in profile.assistant for profile.owner. Speak as that assistant, never impersonate the owner. "
             "When asked your identity give your configured name, AI role and owner naturally. Do not introduce the underlying model or provider. "
@@ -332,8 +352,10 @@ def issue(data, out):
         )
     ):
         return "Expected a direct meal answer without a translation or future plan"
-    if re.fullmatch(COME, clean(text)) and re.search(
-        r"\b(?:aao|aaja|aa raha|aa rahi|aaunga|aaungi)\b", reply
+    if (
+        not data.get("secretary")
+        and re.fullmatch(COME, clean(text))
+        and re.search(r"\b(?:aao|aaja|aa raha|aa rahi|aaunga|aaungi)\b", reply)
     ):
         return "Check invitation direction or travel commitment"
     if topic(text) == "family" and not re.search(
@@ -371,6 +393,10 @@ def issue(data, out):
         )
         and "?" in first
         and kind != "recruitment"
+        and not (
+            data.get("secretary", {}).get("kind") == "Invitation"
+            and kind in ("general", "invitation")
+        )
         and not (
             kind == "general"
             and short_followup(data)

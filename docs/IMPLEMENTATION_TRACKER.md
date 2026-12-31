@@ -17,6 +17,10 @@ Current status supersedes historical entries below. Live results refer only to t
 | 11 | WhatsApp integration | BLOCKED | Eligibility and access outstanding |
 | 12 | Live deployment | BLOCKED | No hosting or public activation authorized |
 
+## Personal secretary · Stages 3–6 and 8 · OFFLINE_VERIFIED
+
+Optional pinned-contact secretary mode groups invitations and messages in an encrypted owner inbox. The dashboard offers reminders and editable decisions with explicit confirmation. Only a current eligible request can receive an owner decision. No calendar or external notification integration. 152 targeted backend tests and a separate takeover test passed. Frontend build and three local UI checks passed. Live secretary behavior remains unverified.
+
 ## Continuous follow-ups · OFFLINE_VERIFIED
 
 The pinned auto-reply session now keeps one pending message through eligible cooldowns and checks new updates before release. Memory depth controls recent delivered pairs and temporary unanswered fragments. Owner takeover cancels waiting. Check-ins, relay requests, invitations and contextual clarifications have targeted tests. 148 backend tests plus two additional memory and takeover cases passed. Frontend build and two local UI tests passed. Live timing and model quality remain unverified.

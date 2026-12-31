@@ -17,7 +17,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import ai, conversation, db, knowledge
+from . import ai, conversation, db, knowledge, secretary
 from .polling import UPDATES, Halt, Receiver
 
 LABEL = "AI assistant · "
@@ -106,6 +106,8 @@ class Rule(BaseModel):
         "Disabled", "Draft only", "Auto reply", "Manual approval", "Paused"
     ] = "Disabled"
     excluded: bool = False
+    secretary: bool = False
+    relationship: Literal["Friend", "Colleague", "Recruiter", "Other"] = "Other"
     simple_greetings: bool = False
     casual_replies: bool = False
     assistant_name: str = Field(
@@ -193,6 +195,12 @@ class Change(BaseModel):
     contact: str = Field(pattern=r"^[1-9][0-9]{0,15}$")
     rule: Rule
     revision: int
+
+
+class InboxAction(BaseModel):
+    ticket: str
+    action: Literal["dismiss", "remind", "send"]
+    text: str = Field("", max_length=600)
 
 
 class Decision(BaseModel):
@@ -336,6 +344,20 @@ class Selective(Receiver):
                 )
             ):
                 raise HTTPException(422)
+        if (
+            change.rule.secretary
+            and (not change.rule.memory or not change.rule.owner_name.strip())
+            and change.rule.mode not in ("Paused", "Disabled")
+            and not change.rule.excluded
+        ):
+            raise HTTPException(422)
+        if (
+            not change.rule.secretary
+            or change.rule.excluded
+            or change.rule.mode == "Disabled"
+            or change.rule.owner_name != getattr(self.rule(k), "owner_name", "")
+        ):
+            self.s.get("inbox", {}).pop(k, None)
         self.cards.pop(k, None)
         self.s["history"].pop(k, None)
         self.s["rules"][k] = change.rule.model_dump()
@@ -424,6 +446,7 @@ class Selective(Receiver):
         if kind == "deleted_business_messages":
             self.cards.pop(k, None)
             self.s["history"].pop(k, None)
+            self.s.get("inbox", {}).pop(k, None)
             self.s["high"][k] = max([self.s["high"].get(k, 0), *m["message_ids"]])
             return
         sender = m.get("from") or {}
@@ -437,6 +460,7 @@ class Selective(Receiver):
         if kind == "edited_business_message":
             self.cards.pop(k, None)
             self.s["history"].pop(k, None)
+            self.s.get("inbox", {}).pop(k, None)
             self.s["high"][k] = max(mid, self.s["high"].get(k, 0))
             return
         if mid <= self.s["high"].get(k, 0):
@@ -495,7 +519,17 @@ class Selective(Receiver):
                 fragments.append(previous["text"][:100])
             card["fragments"] = fragments[-min(3, r.memory) :]
         self.cards[k] = card
-        if not self.eligible(k, card):
+        allowed = self.eligible(k, card)
+        if (
+            self.continuous
+            and r.secretary
+            and r.memory
+            and (allowed or card["state"] == "waiting for cooldown")
+        ):
+            secretary.record(
+                self.s.setdefault("inbox", {}).setdefault(k, []), card, r.memory
+            )
+        if not allowed:
             if card["state"] == "queued":
                 self.cards.pop(k)
             return
@@ -670,6 +704,28 @@ class Selective(Receiver):
                         github=r.github,
                     ),
                 )
+                if self.continuous and r.secretary:
+                    item = next(
+                        (
+                            x
+                            for x in self.s.get("inbox", {}).get(k, [])
+                            if x["ticket"] == card.get("request_id")
+                        ),
+                        None,
+                    )
+                    payload["secretary"] = dict(
+                        relationship=r.relationship,
+                        kind=item["kind"] if item else "",
+                        notes=[x[:100] for x in item["lines"][:-1]] if item else [],
+                    )
+                    while (
+                        payload["secretary"]["notes"]
+                        and len(
+                            json.dumps({**payload, "history": []}, ensure_ascii=False)
+                        )
+                        > ai.cfg.input_limit
+                    ):
+                        payload["secretary"]["notes"].pop(0)
                 if card.get("fragments"):
                     payload["unanswered"] = list(card["fragments"])
                     while (
@@ -801,6 +857,28 @@ class Selective(Receiver):
                 hold = ""
                 if self.nim:
                     topic = conversation.topic(text)
+                    if payload.get("secretary") and (
+                        card.get("request_id")
+                        or topic in ("meal", "invitation")
+                        or secretary.availability(text)
+                    ):
+                        if out.intent == "casual" and secretary.safe_response(
+                            payload, out.reply
+                        ):
+                            topic = "general"
+                            if payload["secretary"]["kind"] == "Invitation":
+                                # Only complete clock times are exempt from the number check.
+                                screening_text = (
+                                    re.sub(
+                                        r"(?<![\w:])(?:0?[1-9]|1[0-2])(?::[0-5]\d)?\s*(?:am|pm)\b",
+                                        "time",
+                                        text,
+                                        flags=re.I,
+                                    ),
+                                    out.reply,
+                                )
+                        else:
+                            hold = "Owner decision needed. Check your inbox or reply manually"
                     if (
                         self.continuous
                         and out.intent == "casual"
@@ -928,6 +1006,13 @@ class Selective(Receiver):
         del s["uncertain"][k]
         if self.cards.get(k) is card and not self.stopped:
             card["state"] = "accepted" if self.live else "simulated"
+            for item in s.get("inbox", {}).get(k, []):
+                if item["ticket"] == card.get("request_id"):
+                    if card.get("owner_action"):
+                        s["inbox"][k].remove(item)
+                    else:
+                        item["asked"] = "?" in card["reply"]
+                    break
             depth = self.rule(k).memory
             if depth:
                 turn = card["text"][:90]
@@ -938,6 +1023,68 @@ class Selective(Receiver):
                 )[-depth:]
         self.store.save()
 
+    def inbox_snapshot(self):
+        k = str(self.sender)
+        card = self.cards.get(k, {})
+        sent = self.s["sent"].get(k, [])
+        rule = self.rule(k)
+        now = time.time()
+        return [
+            dict(
+                item,
+                due=bool(item.get("remind") and item["remind"] <= now),
+                ready=bool(
+                    rule
+                    and rule.mode in ("Auto reply", "Manual approval")
+                    and card.get("request_id") == item["ticket"]
+                    and card["state"]
+                    in ("accepted", "review required", "Manual approval")
+                    and self.eligible(k, card)
+                ),
+                wait=max(0, math.ceil(sent[-1] + rule.cooldown - now))
+                if sent and rule
+                else 0,
+            )
+            for item in self.s.get("inbox", {}).get(k, [])
+        ]
+
+    async def inbox_action(self, data):
+        if not self.continuous:
+            raise HTTPException(403)
+        k = str(self.sender)
+        items = self.s.get("inbox", {}).get(k, [])
+        item = next((x for x in items if x["ticket"] == data.ticket), None)
+        if not item:
+            raise HTTPException(409)
+        if data.action == "remind":
+            item["remind"] = time.time() + 600
+            self.store.save()
+            return
+        card = self.cards.get(k, {})
+        if data.action == "dismiss":
+            if card.get("request_id") == data.ticket:
+                self.cards.pop(k, None)
+            items.remove(item)
+            self.store.save()
+            return
+        if not any(
+            x["ticket"] == data.ticket and x["ready"] for x in self.inbox_snapshot()
+        ) or not self.safe(data.text):
+            raise HTTPException(409)
+        card.update(
+            owner_action=True,
+            reply=LABEL + data.text.strip(),
+            ticket=secrets.token_urlsafe(),
+            state="waiting for takeover",
+        )
+        try:
+            await asyncio.sleep(3)
+            await self.send(k, card)
+        except Halt:
+            self.stop("Permission check failed")
+        if card["state"] != "accepted":
+            raise HTTPException(409)
+
     async def snapshot(self):
         return dict(
             receiver=self.status,
@@ -945,6 +1092,7 @@ class Selective(Receiver):
                 live=self.live,
                 attempted=self.attempted,
                 continuous=self.continuous,
+                inbox=self.inbox_snapshot() if self.continuous else [],
                 stopped=self.stopped,
                 revision=self.s["revision"],
                 rules=self.s["rules"],
@@ -1027,6 +1175,10 @@ class Selective(Receiver):
                     },
                 )
             )
+
+        @api.post("/inbox")
+        async def inbox(data: InboxAction):
+            return await self.inbox_action(data)
 
         @api.post("/decision")
         async def decide(data: Decision):
