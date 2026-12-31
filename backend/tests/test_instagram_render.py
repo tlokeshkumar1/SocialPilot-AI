@@ -123,3 +123,50 @@ async def test_raw_signature_formats(monkeypatch, capsys):
     assert out.count("signature_mismatch valid_format encoding=other media=json") == 2
     assert out.count("changes-format messages: 1") == 2
     assert all(x not in out for x in (sig, "test-key", "తెలుగు", "secret-marker"))
+
+
+@pytest.mark.asyncio
+async def test_optional_instagram_key_and_chunked_body(monkeypatch, capsys):
+    token = "v" * 32
+    primary = "m" * 32
+    secondary = "i" * 32
+    monkeypatch.setenv("META_APP_SECRET", primary)
+    monkeypatch.setenv("VERIFY_TOKEN", token)
+    body = '{"object":"instagram","entry":[{"messaging":[{"message":{"text":"హలో"}}]}]}'.encode()
+
+    async def chunks():
+        for byte in body:
+            yield bytes([byte])
+
+    for invalid in (token, primary, " " + "bad"):
+        monkeypatch.setenv("INSTAGRAM_APP_SECRET", invalid)
+        with pytest.raises(RuntimeError):
+            create_app()
+    for configured in ("", secondary):
+        monkeypatch.setenv("INSTAGRAM_APP_SECRET", configured)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=create_app()), base_url="https://local"
+        ) as c:
+            for key in [primary, secondary, token, "wrong"]:
+                signature = hmac.new(key.encode(), body, "sha256").hexdigest()
+                headers = {
+                    "X-Hub-Signature-256": "sha256=" + signature,
+                    "X-Hub-Signature": "sha1=irrelevant",
+                }
+                r = await c.post(PATH, headers=headers, content=chunks())
+                assert r.status_code == (
+                    200 if key == primary or key == configured else 403
+                )
+                assert (
+                    await c.post(PATH, headers=headers, content=body + b" ")
+                ).status_code == 403
+    logs = capsys.readouterr().out
+    assert (
+        logs.count("verified_by=meta") == 2 and logs.count("verified_by=instagram") == 1
+    )
+    assert "framing=complete companion=present" in logs
+    assert "framing=unspecified" in logs
+    assert all(
+        value not in logs
+        for value in [primary, secondary, token, "irrelevant", "హలో", signature]
+    )

@@ -25,7 +25,7 @@ def incoming(item):
     )
 
 
-def callback_app(token, signing_secret=None):
+def callback_app(token, signing_secret=None, *, instagram_secret=None):
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
 
     @app.get(PATH)
@@ -43,14 +43,35 @@ def callback_app(token, signing_secret=None):
         return PlainTextResponse(value, headers={"Cache-Control": "no-store"})
 
     if signing_secret:
+        # Only keys provided by the operator for this Instagram integration.
+        keys = {"meta": signing_secret.encode()}
+        if instagram_secret:
+            keys["instagram"] = instagram_secret.encode()
 
         @app.post(PATH)
         async def receive(request: Request):
+            checks = {
+                source: hmac.new(key, digestmod="sha256")
+                for source, key in keys.items()
+            }
             body = bytearray()
             async for chunk in request.stream():
                 if len(body) + len(chunk) > 1048576:
                     raise HTTPException(413)
+                for check in checks.values():
+                    check.update(chunk)
                 body.extend(chunk)
+            length = request.headers.get("content-length")
+            request.state.framing = (
+                "unspecified"
+                if length is None
+                else "complete"
+                if length == str(len(body))
+                else "length_mismatch"
+            )
+            request.state.companion = (
+                "present" if request.headers.get("x-hub-signature") else "absent"
+            )
             values = request.headers.getlist("x-hub-signature-256")
             if not values or values == [""]:
                 failure = "signature_missing"
@@ -62,12 +83,14 @@ def callback_app(token, signing_secret=None):
                 failure = "signature_format"
             else:
                 supplied = bytes.fromhex(values[0][7:])
-                expected = hmac.digest(signing_secret.encode(), body, "sha256")
-                failure = (
-                    None
-                    if hmac.compare_digest(expected, supplied)
-                    else "signature_mismatch"
-                )
+                matches = [
+                    source
+                    for source, check in checks.items()
+                    if hmac.compare_digest(check.digest(), supplied)
+                ]
+                failure = None if matches else "signature_mismatch"
+                if matches:
+                    request.state.verified_by = matches[0]
             if failure:
                 request.state.signature_failure = failure
                 raise HTTPException(403)

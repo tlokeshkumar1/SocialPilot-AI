@@ -12,7 +12,14 @@ def create_app():
         raise RuntimeError(
             "Configure separate VERIFY_TOKEN (24+ characters) and META_APP_SECRET"
         )
-    app = callback_app(token, secret)
+    instagram_secret = os.environ.get("INSTAGRAM_APP_SECRET", "").strip()
+    if instagram_secret and (
+        len(instagram_secret) < 24 or instagram_secret in (secret, token)
+    ):
+        raise RuntimeError(
+            "Use a distinct Instagram signing credential or omit INSTAGRAM_APP_SECRET"
+        )
+    app = callback_app(token, secret, instagram_secret=instagram_secret)
 
     @app.middleware("http")
     async def trace_delivery(request, call_next):
@@ -41,6 +48,11 @@ def create_app():
                 else "other"
             )
             reason += f" valid_format encoding={encoding} media={media}"
+            reason += (
+                f" framing={request.state.framing} companion={request.state.companion}"
+            )
+        if response.status_code == 200:
+            reason += f" verified_by={request.state.verified_by}"
         print(f"Instagram POST {response.status_code} {reason}", flush=True)
         return response
 
