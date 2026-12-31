@@ -17,6 +17,10 @@ Current status supersedes historical entries below. Live results refer only to t
 | 11 | WhatsApp integration | BLOCKED | Eligibility and access outstanding |
 | 12 | Live deployment | BLOCKED | No hosting or public activation authorized |
 
+## Assistant role and casual replies · OFFLINE_VERIFIED
+
+The owner confirmed live GitHub delivery. Direct requests now drop misleading ownership wording. A greeting may retain its validated opening before a configured assistant introduction. Live meal and invitation drafts distinguish AI capabilities from owner decisions. Continuous casual checks still apply. The reason for the skipped outing update is unknown. 78 targeted tests passed with mocked delivery. Live retest pending.
+
 ## GitHub sharing diagnostics · Continuous mode
 
 The dashboard shows the saved GitHub profile. A missing username stops direct requests before inference. Repeated model markers on a direct profile request resolve to one approved URL. All 28 continuous tests and frontend build passed. Telegram retest pending.

@@ -85,6 +85,13 @@ async def test_timeout_locks_session(continuous):
 @pytest.mark.parametrize(
     "enabled,message,reply,approval,expected",
     [
+        (
+            True,
+            "hi",
+            "Hello! I'm J.A.R.V.I.S, your AI assistant. How can I help you today?",
+            False,
+            "Hello!",
+        ),
         (True, "Hi Bro", "Hey! How’s it going?", False, "Hey!"),
         (True, "Hello", "Hi there! How are you?", False, "Hi there!"),
         (False, "Hi Bro", "Hey! How’s it going?", False, None),
@@ -138,6 +145,27 @@ async def test_continuous_greeting_dispatch(
         (False, "How was the life bro", "Good to hear from you!", False, 0.95, False),
         (True, "How are you bro?", "Thanks for checking in!", True, 0.95, False),
         (True, "How are you bro?", "Thanks for checking in!", False, 0.65, False),
+        (
+            True,
+            "have you eaten lunch ?",
+            "Not yet, but I'm ready to help.",
+            False,
+            0.95,
+            False,
+        ),
+        (True, "have you eaten lunch ?", "I don't eat meals.", False, 0.95, True),
+        (True, "will you come out", "Not right now.", False, 0.95, False),
+        (True, "will you come out", "I can't join you in person.", False, 0.95, True),
+        (False, "will you come out", "I can't join you in person.", False, 0.95, False),
+        (True, "going out", "Enjoy your outing!", False, 0.95, True),
+        (
+            True,
+            "bro your autopilot is dumb",
+            "Fair point, I misunderstood the invitation.",
+            False,
+            0.95,
+            True,
+        ),
         (True, "Where are you?", "Just around the corner.", False, 0.95, False),
         (True, "How was the life bro", "Call me on 12345", False, 0.95, False),
         (True, "How was the life bro", "I will join.", False, 0.95, False),
@@ -220,13 +248,16 @@ async def test_public_profile(continuous, message, reply, accepted):
         )
 
 
+@pytest.mark.parametrize(
+    "draft", ["Profile [GITHUB] [GITHUB]", "Sure, here's my GitHub: [GITHUB]"]
+)
 @pytest.mark.parametrize("handle", ["", "sample42"])
-async def test_business_github_link(continuous, handle):
+async def test_business_github_link(continuous, handle, draft):
     f = continuous
     f.set(casual_replies=True, github=handle)
     f.draft_override = dict(
         intent="business",
-        reply="Profile [GITHUB] [GITHUB]",
+        reply=draft,
         language="english",
         confidence=0.98,
         requires_approval=False,

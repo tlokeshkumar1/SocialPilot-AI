@@ -691,7 +691,9 @@ class Selective(Receiver):
                 and re.fullmatch(conversation.GREETING, conversation.clean(text))
             ):
                 greeting = re.fullmatch(
-                    rf"({conversation.GREETING}[!.]+)\s+[^.!?\n]+\?",
+                    rf"({conversation.GREETING}[!.]+)\s+"
+                    rf"(?:(?:I['’]m|I am) {re.escape(r.assistant_name)}, (?:your |an )?AI assistant[!.]\s*)?"
+                    rf"(?:[^.!?\n]+\?)?",
                     out.reply.strip(),
                     re.I | re.ASCII,
                 )
@@ -703,7 +705,14 @@ class Selective(Receiver):
                         out = shortened
             github_request = bool(r.github and re.search(r"\bgit\s*hub\b", text, re.I))
             reply = out.reply.strip()
-            fallback = direct_profile and r.github and reply.count("[GITHUB]") != 1
+            fallback = (
+                direct_profile
+                and r.github
+                and (
+                    reply.count("[GITHUB]") != 1
+                    or re.search(r"\b(?:my|mine|our)\b", reply, re.I)
+                )
+            )
             if fallback:
                 reply = "https://github.com/" + r.github
             elif "[GITHUB]" in reply:
@@ -741,6 +750,19 @@ class Selective(Receiver):
                 hold = ""
                 if self.nim:
                     topic = conversation.topic(text)
+                    if (
+                        self.continuous
+                        and out.intent == "casual"
+                        and conversation.assistant_boundary(topic, out.reply)
+                        and (
+                            conversation.single_meal(text)
+                            or re.fullmatch(
+                                conversation.INVITE, conversation.clean(text)
+                            )
+                        )
+                    ):
+                        # Only a standalone AI capability statement can use casual rules.
+                        topic = "general"
                     if out.requires_approval:
                         hold = "The model requested human approval"
                     elif topic in (
