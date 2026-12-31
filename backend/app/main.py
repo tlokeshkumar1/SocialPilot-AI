@@ -199,7 +199,7 @@ async def dashboard():
             or {}
         )
         return dict(
-            instagram_mode=ig.provider.mode,
+            instagram_mode="render_bridge" if getattr(app.state, "instagram_bridge", False) else ig.provider.mode,
             business_status=(
                 "offline"
                 if not rights

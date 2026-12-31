@@ -1,8 +1,9 @@
-"""Render entry point for signed Instagram diagnostics only."""
+"""Render entry point for signed Instagram diagnostics and live handoff."""
 
 import os
 
 from instagram_audit import audit
+from instagram_link import install
 from instagram_verify import PATH, callback_app
 
 
@@ -26,6 +27,8 @@ def create_app():
     if app_id and origin:
         print("Meta check " + audit(app_id, secret, origin + PATH), flush=True)
     app = callback_app(token, secret, instagram_secret=instagram_secret)
+
+    install(app, secret)
 
     @app.middleware("http")
     async def trace_delivery(request, call_next):

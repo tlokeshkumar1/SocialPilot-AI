@@ -982,7 +982,7 @@ export function App() {
                         : typeof v === "number"
                           ? Number(form.get(k))
                           : form.get(k);
-                if (d.instagram_mode === "receive_only") {
+                if (d.instagram_mode === "receive_only" || d.instagram_mode === "render_bridge") {
                   const others = (obj.platforms as string[]).filter(
                     (x) => x !== "instagram",
                   );
@@ -993,7 +993,7 @@ export function App() {
                 act("rules", obj);
               }}
             >
-              {d.instagram_mode === "receive_only" && (
+              {(d.instagram_mode === "receive_only" || d.instagram_mode === "render_bridge") && (
                 <label>
                   <input
                     type="checkbox"
@@ -1091,12 +1091,17 @@ export function App() {
           [
             "Telegram · private bot chats",
             "Telegram · connected business · " + d.business_status,
-            ...(d.instagram_mode === "receive_only"
+            ...(d.instagram_mode === "receive_only" || d.instagram_mode === "render_bridge"
               ? []
               : ["Instagram · professional"]),
             "WhatsApp · eligibility blocked",
           ].map((x) => <article key={x}>{x} · Offline</article>)}
         {page === "Connections" && <ManualInstagram provider={d.provider} />}
+        {page === "Connections" && d.instagram_mode === "render_bridge" && (
+          <article><h2>Instagram · Render listener</h2>
+            <p>Pair in the terminal, enable Instagram drafts in Rules and save the paired contact in DRAFT_ONLY mode. Approval is local. Copy approved replies into Instagram yourself.</p>
+          </article>
+        )}
         {page === "Connections" && d.instagram_mode === "receive_only" && (
           <InstagramSetup />
         )}

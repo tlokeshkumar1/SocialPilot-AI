@@ -26,3 +26,13 @@ Optional portfolio retrieval uses PINECONE_HOST and PINECONE_API_KEY with the ex
 ## Release gates
 
 Live OAuth, token renewal, subscription, signature validation with real payloads, account access review and end-to-end DM intake are unverified. Test on a professional account before enabling any outbound work. Real delivery, automated replies, owner decision handling, continuous verification and mobile integration remain pending. Do not infer delivery from local approval.
+
+## Unified Login · Render live listener for the Soul In Frames pilot
+
+Use the existing SocialPilot Render service and Creator account only. Run one worker. The public callback verifies the original Meta signature before handing a live batch to a waiting local listener. Requests for a batch require a short-lived, single-use proof generated with the app secret. Render keeps no inbox. A disconnected listener, a busy inference call, concurrent batches, a restart or a timeout can lose events. This is a test setup. An authenticated listener receives the signed batch, including any other senders in it. The local process verifies the signature and account again and filters senders before persistence or inference.
+
+1. From the project root, run `cd frontend`, `npm ci`, `npm run build`, then `cd ../backend`. Install requirements in the existing virtual environment.
+2. Run `.\.venv\Scripts\python.exe instagram_pilot.py` for mock drafts or append `--nim` for eligible real NVIDIA requests with tester consent. Use a separate terminal without PILOT_VAULT. The pilot uses its own quota counter, so account for other installations sharing the key. Keep secrets out of Git. Use the hidden prompts.
+3. Open http://127.0.0.1:18947/ and use the password created on first launch. From the consenting test account send the exact terminal PAIR code privately to @soulinframes535 within five minutes. Each launch requires fresh pairing. Wait for the terminal to confirm the contact.
+4. In Rules enable Instagram drafts and optionally memory. In Contacts save the printed instagram:ID in DRAFT_ONLY. Send a new text and check Approvals. Approval records a local decision only. Copy the reviewed reply into Instagram manually. Ctrl+C stops the listener. Emergency stop blocks new drafts and cancels pending ones.
+5. Local review data persists under ~/.socialpilot-instagram/pilot.db. Protect that directory. Retention cleanup runs on pilot startup. The optional public portfolio retrieval settings above apply. Live NIM, real sender pairing and manual review still require an end-to-end check.

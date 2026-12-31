@@ -122,6 +122,9 @@ def callback_app(token, signing_secret=None, *, instagram_secret=None):
                 f"Signed Instagram event received. Incoming message events: {count}",
                 flush=True,
             )
+            deliver = getattr(app.state, "live_delivery", None)
+            if count and deliver and request.state.verified_by == "meta":
+                deliver(bytes(body), values[0])
             return PlainTextResponse("OK")
 
     return app
