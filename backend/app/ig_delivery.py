@@ -54,6 +54,7 @@ class Delivery:
         self.chat = chat
         self.auto = auto or chat
         self.sent_ids = deque(maxlen=128)
+        self.pending_receipt = None
         self.takeover = False
         self.host = "graph.facebook.com" if facebook else "graph.instagram.com"
         self.transport = transport
@@ -61,6 +62,21 @@ class Delivery:
         self.fresh = set()
         self.stopped = False
         self.lock = asyncio.Lock()
+
+    async def own_echo(self, mid):
+        if not isinstance(mid, str) or not mid:
+            return False
+        if mid in self.sent_ids:
+            return True
+        # Only wait for an already in-flight POST. A later send cannot explain
+        # this event. The HTTP request itself has a bounded timeout.
+        pending = self.pending_receipt
+        if pending is not None:
+            await pending.wait()
+            if mid in self.sent_ids:
+                print("Instagram echo matched after send confirmation.", flush=True)
+                return True
+        return False
 
     def status(self):
         return dict(
@@ -184,7 +200,13 @@ class Delivery:
                     and (not automatic or allowed[0].mode == "AUTO_REPLY")
                     and not self.stopped
                 ):
-                    outcome = await self.post(recipient, body["reply"])
+                    receipt = asyncio.Event()
+                    self.pending_receipt = receipt
+                    try:
+                        outcome = await self.post(recipient, body["reply"])
+                    finally:
+                        self.pending_receipt = None
+                        receipt.set()
                 await c.execute(
                     db.events.update()
                     .where(db.events.c.id == eid, db.events.c.state == "uncertain")

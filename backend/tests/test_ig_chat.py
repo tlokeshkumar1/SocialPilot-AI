@@ -220,3 +220,75 @@ async def test_nim_schema():
         reserve,
     )
     assert out.requires_approval is False
+
+
+@pytest.mark.parametrize(
+    "echo,success,paused",
+    [
+        ("ours", True, False),
+        ("owner", True, True),
+        ("ours", False, True),
+        (None, True, True),
+    ],
+)
+async def test_echo_during_send(pilot, monkeypatch, echo, success, paused):  # noqa: F811
+    import asyncio
+
+    c, d, calls = pilot
+    s = Session()
+    s.delivery = d
+    await s.bind(d.sender)
+    monkeypatch.setattr(ai.cfg, "instagram_account", ACCOUNT)
+    monkeypatch.setattr(ai.cfg, "instagram_secret", ai.SecretStr("synthetic"))
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def post(r):
+        calls.append(r)
+        started.set()
+        await release.wait()
+        if not success:
+            raise httpx.ReadTimeout("timeout")
+        return httpx.Response(200, json={"recipient_id": "3", "message_id": "ours"})
+
+    d.transport = httpx.MockTransport(post)
+    assert await d.process(msg()) == "draft"
+    eid = (await dash(c))["events"][0]["id"]
+    send = asyncio.create_task(d.send(eid, "hi"))
+    await asyncio.wait_for(started.wait(), 2)
+    raw = json.dumps(
+        {
+            "object": "instagram",
+            "entry": [
+                {
+                    "id": ACCOUNT,
+                    "messaging": [
+                        dict(
+                            sender={"id": ACCOUNT},
+                            recipient={"id": "3"},
+                            message={
+                                "mid": echo,
+                                "is_echo": True,
+                                "text": "AI assistant · hi",
+                            },
+                        )
+                    ],
+                }
+            ],
+        }
+    ).encode()
+    response = httpx.Response(
+        200,
+        content=raw,
+        headers={
+            "x-hub-signature-256": "sha256="
+            + hmac.digest(b"synthetic", raw, "sha256").hex()
+        },
+    )
+    task = asyncio.create_task(s.consume(response))
+    await asyncio.sleep(0)
+    release.set()
+    await asyncio.wait_for(asyncio.gather(send, task), 3)
+    assert d.stopped == paused and d.takeover == paused
+    assert len(calls) == 1
+    assert await d.process(msg("next", "hello")) == ("blocked" if paused else "draft")

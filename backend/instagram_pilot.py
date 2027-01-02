@@ -124,10 +124,15 @@ class Session:
         )
         if self.delivery and self.sender:
             for recipient, mid in echoes:
-                if (
-                    self.sender == "instagram:" + str(recipient)
-                    and mid not in self.delivery.sent_ids
-                ):
+                if self.sender == "instagram:" + str(
+                    recipient
+                ) and not await self.delivery.own_echo(mid):
+                    print(
+                        "Unmatched outgoing event."
+                        if mid
+                        else "Outgoing event missing ID.",
+                        flush=True,
+                    )
                     await self.pause_owner()
                     return
         for msg in messages:
