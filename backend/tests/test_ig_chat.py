@@ -292,3 +292,62 @@ async def test_echo_during_send(pilot, monkeypatch, echo, success, paused):  # n
     assert d.stopped == paused and d.takeover == paused
     assert len(calls) == 1
     assert await d.process(msg("next", "hello")) == ("blocked" if paused else "draft")
+
+
+@pytest.mark.parametrize(
+    "change,paused",
+    [
+        ({}, False),
+        ({"text": "AI assistant · other"}, True),
+        ({"is_echo": False}, True),
+        ({"stamp": 1}, True),
+        ({"attachments": [{}]}, True),
+        ({"mid": None}, True),
+    ],
+)
+async def test_signed_echo_alias(pilot, monkeypatch, change, paused):  # noqa: F811
+    import time
+
+    c, d, calls = pilot
+    s = Session()
+    s.delivery = d
+    await s.bind(d.sender)
+    monkeypatch.setattr(ai.cfg, "instagram_account", ACCOUNT)
+    monkeypatch.setattr(ai.cfg, "instagram_secret", ai.SecretStr("synthetic"))
+    await d.process(msg())
+    eid = (await dash(c))["events"][0]["id"]
+    assert await d.send(eid, "hi") == "sent"
+
+    async def consume(mid, **kwargs):
+        stamp = kwargs.pop("stamp", int(time.time() * 1000))
+        message = dict(mid=mid, text="AI assistant · hi", is_echo=True)
+        message.update(kwargs)
+        item = dict(
+            sender={"id": ACCOUNT},
+            recipient={"id": "3"},
+            timestamp=stamp,
+            message=message,
+        )
+        raw = json.dumps(
+            {"object": "instagram", "entry": [{"id": ACCOUNT, "messaging": [item]}]}
+        ).encode()
+        await s.consume(
+            httpx.Response(
+                200,
+                content=raw,
+                headers={
+                    "x-hub-signature-256": "sha256="
+                    + hmac.digest(b"synthetic", raw, "sha256").hex()
+                },
+            )
+        )
+
+    await consume(**{"mid": "alias", **change})
+    assert d.takeover == paused
+    if not paused:
+        await consume("alias")
+        assert not d.stopped
+        assert await d.process(msg("next", "hello")) == "draft"
+        await consume("different")
+        assert d.takeover
+    assert len(calls) == 1

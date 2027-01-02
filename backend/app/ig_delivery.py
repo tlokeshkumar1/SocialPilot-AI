@@ -1,6 +1,7 @@
 """Local pilot only. One attempt per signed inbound event, no implicit retries."""
 
 import asyncio
+import hashlib
 import re
 import time
 from collections import deque
@@ -55,6 +56,7 @@ class Delivery:
         self.auto = auto or chat
         self.sent_ids = deque(maxlen=128)
         self.pending_receipt = None
+        self.last_confirmed = None
         self.takeover = False
         self.host = "graph.facebook.com" if facebook else "graph.instagram.com"
         self.transport = transport
@@ -63,20 +65,46 @@ class Delivery:
         self.stopped = False
         self.lock = asyncio.Lock()
 
-    async def own_echo(self, mid):
+    async def own_echo(self, mid, *, recipient=None, event=None, stamp=None):
         if not isinstance(mid, str) or not mid:
             return False
-        if mid in self.sent_ids:
-            return True
-        # Only wait for an already in-flight POST. A later send cannot explain
-        # this event. The HTTP request itself has a bounded timeout.
         pending = self.pending_receipt
-        if pending is not None:
+        if pending is not None and mid not in self.sent_ids:
             await pending.wait()
-            if mid in self.sent_ids:
-                print("Instagram echo matched after send confirmation.", flush=True)
-                return True
-        return False
+        receipt = self.last_confirmed
+        if mid in self.sent_ids:
+            if receipt and mid == receipt[0]:
+                self.last_confirmed = None
+            return True
+        # Only a signed, explicit echo can consume one recent confirmed receipt.
+        # Never rely on the public AI label or timing alone.
+        if not receipt or not event or event.get("is_echo") is not True:
+            print("Echo check: no unused receipt or missing echo marker.", flush=True)
+            return False
+        _, target, digest, start, end, expires = receipt
+        if (
+            recipient != target
+            or time.monotonic() > expires
+            or type(stamp) is not int
+            or not start - 2000 <= stamp <= end + 10000
+        ):
+            print("Echo check: recipient or timestamp mismatch.", flush=True)
+            return False
+        text = event.get("text")
+        if (
+            not isinstance(text, str)
+            or hashlib.sha256(text.encode()).digest() != digest
+            or any(
+                event.get(k)
+                for k in ("attachments", "is_deleted", "is_unsupported", "is_edited")
+            )
+        ):
+            print("Echo check: content mismatch.", flush=True)
+            return False
+        self.last_confirmed = None
+        self.sent_ids.append(mid)
+        print("Instagram echo matched confirmed send with different ID.", flush=True)
+        return True
 
     def status(self):
         return dict(
@@ -227,6 +255,8 @@ class Delivery:
             ):
                 if self.stopped:
                     return "cancelled"
+                self.last_confirmed = None
+                start = int(time.time() * 1000)
                 r = await client.post(
                     f"https://{self.host}/v27.0/{ACCOUNT}/messages",
                     headers={"Authorization": "Bearer " + self.token},
@@ -256,6 +286,14 @@ class Delivery:
                     and str(data.get("recipient_id")) == recipient
                 ):
                     self.sent_ids.append(data["message_id"])
+                    self.last_confirmed = (
+                        data["message_id"],
+                        recipient,
+                        hashlib.sha256(text.encode()).digest(),
+                        start,
+                        int(time.time() * 1000),
+                        time.monotonic() + 15,
+                    )
                     return "sent"
         except (httpx.HTTPError, ValueError, AttributeError, TimeoutError):
             pass

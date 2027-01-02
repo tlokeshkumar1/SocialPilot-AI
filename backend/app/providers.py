@@ -122,7 +122,9 @@ def parse(platform, raw, h, *, owner_events=None):
                 and msg
                 and m.get("sender", {}).get("id") == cfg.instagram_account
             ):
-                owner_events.append((m.get("recipient", {}).get("id"), msg.get("mid")))
+                owner_events.append(
+                    (m.get("recipient", {}).get("id"), msg, m.get("timestamp"))
+                )
                 continue
             if any(
                 msg.get(k)

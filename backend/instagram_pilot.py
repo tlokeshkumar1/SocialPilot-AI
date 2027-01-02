@@ -123,10 +123,13 @@ class Session:
             "instagram", response.content, response.headers, owner_events=echoes
         )
         if self.delivery and self.sender:
-            for recipient, mid in echoes:
+            for recipient, event, stamp in echoes:
+                mid = event.get("mid")
                 if self.sender == "instagram:" + str(
                     recipient
-                ) and not await self.delivery.own_echo(mid):
+                ) and not await self.delivery.own_echo(
+                    mid, recipient=recipient, event=event, stamp=stamp
+                ):
                     print(
                         "Unmatched outgoing event."
                         if mid
