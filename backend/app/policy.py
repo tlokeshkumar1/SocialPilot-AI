@@ -73,6 +73,7 @@ def loop_lock():
 
 nim = ai.Nim(ai.cfg)
 pilot_auto_contact = None
+pilot_chat_contact = None
 
 
 @asynccontextmanager
@@ -323,9 +324,30 @@ async def resume(eid, *, review=False):
                         .order_by(db.events.c.created.desc())
                         .limit(6)
                     )
+                    previous = (await c.execute(q)).all()
+                    sent = (
+                        await c.execute(
+                            db.events.select()
+                            .where(
+                                db.events.c.contact == key,
+                                db.events.c.created < row.created,
+                                db.events.c.state == "sent",
+                            )
+                            .order_by(db.events.c.created.desc())
+                            .limit(3)
+                        )
+                    ).all()
+                    history = [
+                        {
+                            "incoming": x.body["text"][:160],
+                            "sent": x.body["reply"][:160],
+                        }
+                        for x in reversed(sent)
+                        if x.body.get("text") and x.body.get("reply")
+                    ]
                     extra["unanswered"] = [
                         prev.body["text"][:240]
-                        for prev in reversed((await c.execute(q)).all())
+                        for prev in reversed(previous)
                         if prev.body.get("text")
                     ]
             elif r.memory and state == "draft":
@@ -349,6 +371,33 @@ async def resume(eid, *, review=False):
 
             if owner_request(m.text):
                 body["owner_request"] = True
+            elif (
+                key == pilot_chat_contact
+                and p.mode == "AUTO_REPLY"
+                and ai.cfg.llm_provider == "nim"
+            ):
+                from .ig_chat import social
+
+                if social(m.text):
+                    extra["ig_chat"] = True
+                    body["ig_chat"] = True
+                    # Keep personal summaries and unrelated DM context out of autonomous turns.
+                    extra["unanswered"] = []
+                    history = (
+                        [
+                            {
+                                "incoming": x.body["text"][:160],
+                                "sent": x.body["reply"][:160],
+                            }
+                            for x in reversed(sent)
+                            if x.body.get("automatic")
+                            and x.body.get("ig_chat")
+                            and x.body.get("reply")
+                            and social(x.body.get("text", ""))
+                        ]
+                        if r.memory
+                        else []
+                    )
         if state == "draft":
             try:
                 if ai.cfg.llm_provider == "mock":
@@ -361,7 +410,7 @@ async def resume(eid, *, review=False):
                         day = db.today()
                         return await db.count(day, ai.cfg.nvidia_daily_request_limit)
 
-                    if extra:
+                    if extra and not extra.get("ig_chat"):
                         extra["profile"]["facts"] = await knowledge.lookup(
                             key.split(":", 1)[1],
                             dict(message=m.text, **extra),
@@ -371,7 +420,9 @@ async def resume(eid, *, review=False):
                         dict(
                             message=m.text,
                             style=p.personality,
-                            summary=p.summary if r.memory else "",
+                            summary=p.summary
+                            if r.memory and not extra.get("ig_chat")
+                            else "",
                             history=history,
                             **extra,
                         ),

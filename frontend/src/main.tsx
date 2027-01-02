@@ -242,6 +242,8 @@ type Data = {
   ig_live?: {
     active: boolean;
     auto: boolean;
+    chat?: boolean;
+    takeover?: boolean;
     sender: string | null;
     fresh: string[];
   } | null;
@@ -621,6 +623,17 @@ export function App() {
     usage = d.usage.find((u) => u.id === d.today);
   const local = (s: string) =>
     new Date(s).toLocaleString("en-IN", { timeZone: d.rules.timezone });
+  const armed =
+    d.ig_live?.active &&
+    d.ig_live.auto &&
+    d.contacts.some(
+      (c) =>
+        c.id === d.ig_live?.sender &&
+        c.policy.mode === "AUTO_REPLY" &&
+        !c.policy.takeover &&
+        !c.policy.excluded,
+    ) &&
+    d.rules.platforms?.includes("instagram");
   const canSend = (e: Entry) =>
     d.ig_live?.active &&
     !d.rules.stop &&
@@ -778,11 +791,15 @@ export function App() {
             ●{" "}
             {d.rules.stop
               ? "Stopped"
-              : d.ig_live?.active
-                ? d.ig_live.auto
-                  ? "LIVE · Instagram · auto greetings enabled for AUTO_REPLY"
-                  : "LIVE · Instagram · manual send"
-                : "Dry run"}{" "}
+              : d.ig_live?.takeover
+                ? "Instagram paused · sending disarmed"
+                : d.ig_live?.active
+                  ? armed
+                    ? d.ig_live.chat
+                      ? "LIVE · Instagram · selective AI chat"
+                      : "LIVE · Instagram · auto greetings"
+                    : "LIVE · Instagram · manual send"
+                  : "Dry run"}{" "}
             · {d.provider}
           </span>
           <button
@@ -1011,13 +1028,29 @@ export function App() {
                 </label>
               ))}
               <p>
-                All modes are capped at drafts. Saving cancels pending drafts
-                for this ID. Exclusion clears stored message bodies.
+                {d.ig_live?.auto && key === d.ig_live.sender
+                  ? "AUTO_REPLY permits live replies without individual approval. Use DRAFT_ONLY for manual approval."
+                  : d.ig_live?.active
+                    ? "Only current paired drafts support manual delivery."
+                    : "Live sending is disabled."}{" "}
+                Saving cancels pending drafts for this ID. Exclusion clears
+                stored message bodies.
               </p>
               <button
-                onClick={() =>
-                  act("contacts/" + encodeURIComponent(key), policy)
-                }
+                onClick={() => {
+                  if (
+                    policy.mode === "AUTO_REPLY" &&
+                    d.ig_live?.auto &&
+                    key === d.ig_live.sender &&
+                    !window.confirm(
+                      "Allow automatic Instagram replies to " +
+                        key +
+                        " without individual approval? Confirm the tester has consented.",
+                    )
+                  )
+                    return;
+                  act("contacts/" + encodeURIComponent(key), policy);
+                }}
               >
                 Save contact
               </button>
@@ -1169,9 +1202,31 @@ export function App() {
               {d.ig_live?.active
                 ? "Only new paired drafts can be sent. Every reply includes the AI label."
                 : "Approval is local. Copy approved replies into Instagram yourself."}{" "}
+              {d.ig_live?.chat
+                ? "With consent, AUTO_REPLY can send AI greetings, thanks and friendly check-ins. Other topics stay in review."
+                : d.ig_live?.auto &&
+                  "With consent, AUTO_REPLY can send the fixed greeting only."}
               {d.ig_live?.auto &&
-                "Select AUTO_REPLY only with consent. Only the fixed “AI assistant · Hello!” greeting can send automatically, up to five per hour and one per minute. All other eligible replies require approval."}
+                " Automatic replies are limited to one per minute and five per hour."}
             </p>
+            <p>{d.ig_live?.sender ?? "Check pairing in the terminal."}</p>
+            <p>
+              Use Emergency stop before replying yourself. Owner activity can
+              only pause the pilot when the signed event arrives.
+            </p>
+            <button
+              className="soft"
+              onClick={() => {
+                if (
+                  window.confirm(
+                    "Forget the saved tester and disable Instagram locally? Your Meta subscription stays active.",
+                  )
+                )
+                  act("setup/instagram/revoke");
+              }}
+            >
+              Forget tester and disable Instagram
+            </button>
           </article>
         )}
         {page === "Connections" && d.instagram_mode === "receive_only" && (

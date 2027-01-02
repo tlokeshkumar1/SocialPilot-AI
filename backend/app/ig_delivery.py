@@ -3,6 +3,7 @@
 import asyncio
 import re
 import time
+from collections import deque
 
 import httpx
 from fastapi import HTTPException
@@ -18,25 +19,42 @@ GREETING = re.compile(
 
 def owner_request(text):
     data = {"message": text, "profile": {"owner": ai.cfg.instagram_owner or "Lokesh"}}
-    return secretary.owner_intent(data) in {
-        "proposal",
-        "attendance",
-        "correction",
-    } or any(
-        pattern.search(text.lower())
-        for pattern in (
-            secretary.PLAN,
-            secretary.RELAY,
-            secretary.CHOICE,
-            secretary.OUTING,
+    return (
+        re.search(
+            r"\b(?:ask|tell|inform|remind|invite)\s+"
+            + re.escape(data["profile"]["owner"].split()[0])
+            + r"\b",
+            text,
+            re.I,
+        )
+        is not None
+        or secretary.owner_intent(data)
+        in {
+            "proposal",
+            "attendance",
+            "correction",
+        }
+        or any(
+            pattern.search(text.lower())
+            for pattern in (
+                secretary.PLAN,
+                secretary.RELAY,
+                secretary.CHOICE,
+                secretary.OUTING,
+            )
         )
     )
 
 
 class Delivery:
-    def __init__(self, token, auto=False, facebook=False, transport=None):
+    def __init__(
+        self, token, auto=False, facebook=False, transport=None, *, chat=False
+    ):
         self.token = token
-        self.auto = auto
+        self.chat = chat
+        self.auto = auto or chat
+        self.sent_ids = deque(maxlen=128)
+        self.takeover = False
         self.host = "graph.facebook.com" if facebook else "graph.instagram.com"
         self.transport = transport
         self.sender = None
@@ -48,12 +66,14 @@ class Delivery:
         return dict(
             active=bool(self.token and not self.stopped),
             auto=self.auto and not self.stopped,
+            chat=self.chat and not self.stopped,
+            takeover=self.takeover,
             sender=self.sender,
             fresh=sorted(self.fresh) if not self.stopped else [],
         )
 
     async def process(self, msg):
-        if msg.contact != self.sender:
+        if self.takeover or msg.contact != self.sender:
             return "blocked"
         eid, status = await policy.accept(msg)
         if not eid:
@@ -62,7 +82,7 @@ class Delivery:
         if state != "draft" or self.stopped:
             return state
         self.fresh.add(eid)
-        if self.auto and GREETING.fullmatch(msg.text.strip()):
+        if self.auto and (self.chat or GREETING.fullmatch(msg.text.strip())):
             try:
                 return await self.send(eid, "", automatic=True)
             except HTTPException:
@@ -101,7 +121,7 @@ class Delivery:
                         and permission[0].mode == "AUTO_REPLY"
                         and body.get("risk_level") == "low"
                         and body.get("intent") == "unknown"
-                        and GREETING.fullmatch(body["text"].strip())
+                        and (self.chat or GREETING.fullmatch(body["text"].strip()))
                         and time.time() - stamp < 120
                     ):
                         raise HTTPException(409)
@@ -123,10 +143,15 @@ class Delivery:
                     ):
                         raise HTTPException(409)
                     reply = body["reply"].strip().removeprefix(LABEL)
-                    if not GREETING.fullmatch(reply):
-                        raise HTTPException(409, "Generated reply needs review")
-                    # NIM drafts require manual approval. Only this owner-enabled greeting can go automatically.
-                    reply = "Hello!"
+                    if self.chat:
+                        from .ig_chat import eligible
+
+                        if not eligible(body, ai.cfg.instagram_owner):
+                            raise HTTPException(409, "Owner review needed")
+                    else:
+                        if not GREETING.fullmatch(reply):
+                            raise HTTPException(409, "Generated reply needs review")
+                        reply = "Hello!"
                     body["requires_approval"] = False
                 reply = reply.strip().removeprefix(LABEL).strip()
                 if (
@@ -208,6 +233,7 @@ class Delivery:
                     and data["message_id"]
                     and str(data.get("recipient_id")) == recipient
                 ):
+                    self.sent_ids.append(data["message_id"])
                     return "sent"
         except (httpx.HTTPError, ValueError, AttributeError, TimeoutError):
             pass

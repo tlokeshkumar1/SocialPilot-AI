@@ -1,0 +1,222 @@
+import hmac
+import json
+from unittest.mock import AsyncMock
+
+import httpx
+import pytest
+from test_app import api, dash  # noqa: F401
+from test_ig_delivery import msg, pilot  # noqa: F401
+
+from app import ai, main, policy
+from app.ig_chat import eligible
+from instagram_link import ACCOUNT
+from instagram_pilot import Session
+
+
+def sample(**kw):
+    return dict(
+        dict(
+            text="hi",
+            reply="Hey there!",
+            language="english",
+            ig_chat=True,
+            intent="unknown",
+            risk_level="low",
+            confidence=0.98,
+            requires_approval=False,
+            suggested_action="draft",
+        ),
+        **kw,
+    )
+
+
+@pytest.mark.parametrize(
+    "text,reply,lang",
+    [
+        ("hi", "Hello there!", "english"),
+        ("kaise ho", "Main badhiya hoon!", "hinglish"),
+        ("ఎలా ఉన్నావు", "బాగున్నాను!", "telugu"),
+        ("ela unnav", "Bagunnanu! Nuvvu?", "romanized_telugu"),
+    ],
+)
+def test_languages(text, reply, lang):
+    assert eligible(sample(text=text, reply=reply, language=lang), "Lokesh")
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"text": "hi send otp"},
+        {"reply": "I'll pay tomorrow"},
+        {"reply": "my address is private"},
+        {"text": "movie?"},
+        {"confidence": 0.89},
+        {"requires_approval": True},
+        {"reply": "Lokesh is fine"},
+        {"reply": "You won a prize"},
+        {"reply": "https://example.org"},
+        {"owner_request": True},
+        {"risk_level": "high"},
+    ],
+)
+def test_review(kw):
+    assert not eligible(sample(**kw), "Lokesh")
+
+
+async def test_chat(pilot, monkeypatch):  # noqa: F811
+    c, d, calls = pilot
+    d.chat = d.auto = True
+    monkeypatch.setattr(policy, "pilot_chat_contact", d.sender)
+    monkeypatch.setattr(policy, "pilot_auto_contact", d.sender)
+    monkeypatch.setattr(ai.cfg, "llm_provider", "nim")
+    out = sample()
+    del out["text"], out["ig_chat"]
+    infer = AsyncMock(return_value=(ai.InstagramChat(**out), 12))
+    monkeypatch.setattr(policy.nim, "infer", infer)
+    await c.post(
+        "rules", json={"platforms": ["instagram"], "memory": True, "revision": 1}
+    )
+    await c.post("contacts/instagram:3", json={"mode": "AUTO_REPLY", "revision": 1})
+    assert await d.process(msg()) == "sent"
+    assert (
+        json.loads(calls[0].content)["message"]["text"] == "AI assistant · Hey there!"
+    )
+    assert await d.process(msg("2", "how are you")) == "draft"
+    assert infer.await_args.args[0]["history"] == [
+        {"incoming": "hi", "sent": "AI assistant · Hey there!"}
+    ]
+    assert await d.process(msg("3", "discount sale")) == "ignore"
+    assert await d.process(msg("4", "shall we watch a movie?")) == "draft"
+    assert (await dash(c))["events"][0]["body"]["owner_request"]
+    await c.post("automation/emergency-stop")
+    assert await d.process(msg("5")) == "blocked"
+    assert len(calls) == 1
+
+
+async def test_resume_and_owner(pilot, monkeypatch):  # noqa: F811
+    c, d, calls = pilot
+    s = Session()
+    s.remember = True
+    await s.bind(d.sender)
+    s = Session()
+    s.delivery = d
+    await s.restore()
+    assert s.sender == d.sender
+    monkeypatch.setattr(ai.cfg, "instagram_account", ACCOUNT)
+    monkeypatch.setattr(ai.cfg, "instagram_secret", ai.SecretStr("synthetic"))
+
+    def event(mid):
+        raw = json.dumps(
+            {
+                "object": "instagram",
+                "entry": [
+                    {
+                        "id": ACCOUNT,
+                        "messaging": [
+                            dict(
+                                sender={"id": ACCOUNT},
+                                recipient={"id": "3"},
+                                message={"mid": mid, "is_echo": True},
+                            )
+                        ],
+                    }
+                ],
+            }
+        ).encode()
+        return httpx.Response(
+            200,
+            content=raw,
+            headers={
+                "x-hub-signature-256": "sha256="
+                + hmac.digest(b"synthetic", raw, "sha256").hex()
+            },
+        )
+
+    d.sent_ids.append("ours")
+    await s.consume(event("ours"))
+    assert not d.stopped
+    await s.consume(event("owner"))
+    assert d.stopped and d.takeover
+    assert (await dash(c))["contacts"][0]["policy"]["takeover"]
+    monkeypatch.setattr(main.app.state, "instagram_bridge", True, raising=False)
+    assert (await c.post("setup/instagram/revoke")).status_code == 200
+    with pytest.raises(SystemExit, match="No saved pairing"):
+        await Session().restore()
+
+
+async def test_signed_echo_forward(monkeypatch):
+    from unittest.mock import Mock
+
+    from instagram_render import create_app
+    from instagram_verify import PATH
+
+    monkeypatch.setenv("VERIFY_TOKEN", "v" * 32)
+    monkeypatch.setenv("META_APP_SECRET", "synthetic")
+    monkeypatch.delenv("SOCIALPILOT_AUDIT_META_ID", raising=False)
+    app = create_app()
+    app.state.live_delivery = Mock()
+    raw = json.dumps(
+        {
+            "object": "instagram",
+            "entry": [
+                {
+                    "id": ACCOUNT,
+                    "messaging": [
+                        {
+                            "sender": {"id": ACCOUNT},
+                            "recipient": {"id": "3"},
+                            "message": {"is_echo": True, "mid": "owner"},
+                        }
+                    ],
+                }
+            ],
+        }
+    ).encode()
+    sig = "sha256=" + hmac.digest(b"synthetic", raw, "sha256").hex()
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://test"
+    ) as c:
+        assert (await c.post(PATH, content=raw)).status_code == 403
+        app.state.live_delivery.assert_not_called()
+        assert (
+            await c.post(PATH, content=raw, headers={"x-hub-signature-256": sig})
+        ).status_code == 200
+        app.state.live_delivery.assert_called_once_with(raw, sig)
+
+
+async def test_nim_schema():
+    async def reserve():
+        return True
+
+    def handler(request):
+        payload = json.loads(request.content)
+        schema = payload["response_format"]["json_schema"]["schema"]
+        assert schema["properties"]["requires_approval"]["type"] == "boolean"
+        data = sample()
+        del data["text"], data["ig_chat"]
+        return httpx.Response(
+            200,
+            json={
+                "model": ai.LIGHTNING,
+                "choices": [
+                    {"finish_reason": "stop", "message": {"content": json.dumps(data)}}
+                ],
+                "usage": {"total_tokens": 10},
+            },
+        )
+
+    nim = ai.Nim(ai.cfg, httpx.MockTransport(handler))
+    out, _ = await nim.infer(
+        dict(
+            message="hi",
+            ig_chat=True,
+            channel="instagram",
+            profile={"owner": "Lokesh", "assistant": "J.A.R.V.I.S"},
+            history=[],
+            style="Friendly",
+            summary="",
+            unanswered=[],
+        ),
+        reserve,
+    )
+    assert out.requires_approval is False

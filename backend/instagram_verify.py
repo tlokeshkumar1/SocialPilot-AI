@@ -102,8 +102,13 @@ def callback_app(token, signing_secret=None, *, instagram_secret=None):
                     raise ValueError
                 count = 0
                 changes = 0
+                outgoing = False
                 for entry in event["entry"]:
                     for item in entry.get("messaging", []):
+                        if item.get("message") and item.get("sender", {}).get(
+                            "id"
+                        ) == entry.get("id"):
+                            outgoing = True
                         if incoming(item):
                             count += 1
                     for change in entry.get("changes", []):
@@ -123,7 +128,7 @@ def callback_app(token, signing_secret=None, *, instagram_secret=None):
                 flush=True,
             )
             deliver = getattr(app.state, "live_delivery", None)
-            if count and deliver and request.state.verified_by == "meta":
+            if (count or outgoing) and deliver and request.state.verified_by == "meta":
                 deliver(bytes(body), values[0])
             return PlainTextResponse("OK")
 

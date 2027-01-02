@@ -23,11 +23,114 @@ class Session:
         self.started = time.time()
         self.sender = None
         self.delivery = None
+        self.remember = False
+
+    async def bind(self, contact):
+        from app import db, policy
+
+        if self.remember:
+            async with policy.gate(), db.engine.begin() as c:
+                await c.execute(
+                    db.connections.delete().where(
+                        db.connections.c.id == "ig_saved_pair"
+                    )
+                )
+                await c.execute(
+                    db.connections.insert().values(
+                        id="ig_saved_pair",
+                        rights={"account": ACCOUNT, "sender": contact},
+                    )
+                )
+        self.sender = contact
+        if self.delivery:
+            self.delivery.sender = contact
+            if self.delivery.auto:
+                policy.pilot_auto_contact = contact
+            if getattr(self.delivery, "chat", False):
+                policy.pilot_chat_contact = contact
+
+    async def restore(self):
+        import re
+
+        from app import db
+
+        async with db.engine.begin() as c:
+            row = (
+                await c.execute(
+                    db.connections.select().where(
+                        db.connections.c.id == "ig_saved_pair"
+                    )
+                )
+            ).first()
+            if (
+                not row
+                or row.rights.get("account") != ACCOUNT
+                or not re.fullmatch(
+                    "instagram:[0-9]{1,80}", row.rights.get("sender", "")
+                )
+            ):
+                raise SystemExit("No saved pairing. Restart with --remember-pair.")
+            key = row.rights["sender"]
+            contact = (
+                await c.execute(db.contacts.select().where(db.contacts.c.id == key))
+            ).first()
+            if (
+                not contact
+                or contact.policy.get("excluded")
+                or contact.policy.get("takeover")
+                or contact.policy.get("mode") not in ("DRAFT_ONLY", "AUTO_REPLY")
+            ):
+                raise SystemExit(
+                    "Saved contact is not enabled. Review your contact policy in a manual session."
+                )
+        await self.bind(key)
+        print("Restored tester", key, flush=True)
+
+    async def pause_owner(self):
+        from app import db, main, policy
+
+        self.delivery.stopped = True
+        self.delivery.takeover = True
+        print(
+            "Owner activity detected. Sending disarmed. Review contact takeover before restarting.",
+            flush=True,
+        )
+        async with policy.gate(), db.engine.begin() as c:
+            row = (
+                await c.execute(
+                    db.contacts.select().where(db.contacts.c.id == self.sender)
+                )
+            ).first()
+            if row:
+                data = dict(
+                    row.policy,
+                    takeover=True,
+                    revision=row.policy.get("revision", 0) + 1,
+                )
+                await c.execute(
+                    db.contacts.update()
+                    .where(db.contacts.c.id == self.sender)
+                    .values(policy=data)
+                )
+            await main.cancel(c, self.sender)
+            await policy.record(c, "Instagram owner takeover")
 
     async def consume(self, response, queue=None):
-        from app import policy, providers
+        from app import providers
 
-        for msg in providers.parse("instagram", response.content, response.headers):
+        echoes = []
+        messages = providers.parse(
+            "instagram", response.content, response.headers, owner_events=echoes
+        )
+        if self.delivery and self.sender:
+            for recipient, mid in echoes:
+                if (
+                    self.sender == "instagram:" + str(recipient)
+                    and mid not in self.delivery.sent_ids
+                ):
+                    await self.pause_owner()
+                    return
+        for msg in messages:
             if not 0 <= time.time() - msg.sent_at < 300:
                 continue
             if msg.text == self.code:
@@ -35,11 +138,7 @@ class Session:
                     not self.sender
                     and self.started - 2 <= msg.sent_at <= self.started + 300
                 ):
-                    self.sender = msg.contact
-                    if self.delivery:
-                        self.delivery.sender = self.sender
-                        if self.delivery.auto:
-                            policy.pilot_auto_contact = self.sender
+                    await self.bind(msg.contact)
                     print(
                         "Paired. Save this contact in DRAFT_ONLY mode:",
                         self.sender,
@@ -186,6 +285,22 @@ def main():
         action="store_true",
         help="Permit exact greetings for paired AUTO_REPLY contact",
     )
+    args.add_argument(
+        "--auto-chat",
+        action="store_true",
+        help="Low-risk AI social chat for the paired AUTO_REPLY contact only",
+    )
+    pair = args.add_mutually_exclusive_group()
+    pair.add_argument(
+        "--remember-pair",
+        action="store_true",
+        help="Remember the next paired tester locally",
+    )
+    pair.add_argument(
+        "--resume-pair",
+        action="store_true",
+        help="Reuse a previously paired enabled tester",
+    )
     hosts = args.add_mutually_exclusive_group()
     hosts.add_argument(
         "--facebook-graph",
@@ -206,6 +321,10 @@ def main():
         help="Read-only Creator account check and exit",
     )
     options = args.parse_args()
+    if options.auto_chat and (options.auto_greetings or not options.allow_send):
+        args.error(
+            "--auto-chat requires --allow-send and cannot be combined with --auto-greetings"
+        )
     if options.check_token:
         if options.allow_send or options.auto_greetings:
             args.error("Run --check-token separately")
@@ -265,9 +384,16 @@ def main():
             raise SystemExit("Use a separate Instagram messaging access token")
         check_account(token, options.facebook_graph)
         app.state.ig_delivery = Delivery(
-            token, options.auto_greetings, options.facebook_graph
+            token,
+            options.auto_greetings,
+            options.facebook_graph,
+            chat=options.auto_chat,
         )
         print("LIVE Instagram. Emergency stop disarms sending until restart.")
+        if options.auto_chat:
+            print(
+                "LIVE AI chat enabled for paired AUTO_REPLY tester. Use emergency stop before taking over."
+            )
         if options.auto_greetings:
             print(
                 "AUTO_REPLY can send AI assistant · Hello! without review after pairing."
@@ -286,11 +412,16 @@ def main():
             await backend.expire()
             session = Session()
             session.delivery = getattr(app.state, "ig_delivery", None)
-            print(
-                "Open http://127.0.0.1:18947 and sign in. Within five minutes send this from your consenting tester:",
-                session.code,
-                flush=True,
-            )
+            session.remember = options.remember_pair
+            print("Open http://127.0.0.1:18947 and sign in.")
+            if options.resume_pair:
+                await session.restore()
+            else:
+                print(
+                    "Within five minutes send this from your consenting tester:",
+                    session.code,
+                    flush=True,
+                )
             print(
                 "Provider",
                 ai.cfg.llm_provider,

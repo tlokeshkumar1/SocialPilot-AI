@@ -38,7 +38,7 @@ def verify(secret, provided):
         raise HTTPException(403)
 
 
-def parse(platform, raw, h):
+def parse(platform, raw, h, *, owner_events=None):
     if platform == "whatsapp":
         raise HTTPException(403)
     if platform == "telegram":
@@ -117,6 +117,13 @@ def parse(platform, raw, h):
         verify(cfg.instagram_account, entry["id"])
         for m in entry.get("messaging", []):
             msg = m.get("message", {})
+            if (
+                owner_events is not None
+                and msg
+                and m.get("sender", {}).get("id") == cfg.instagram_account
+            ):
+                owner_events.append((m.get("recipient", {}).get("id"), msg.get("mid")))
+                continue
             if any(
                 msg.get(k)
                 for k in (

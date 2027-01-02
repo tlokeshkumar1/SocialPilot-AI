@@ -335,6 +335,17 @@ async def contact(key: str, data: p.Contact):
         ):
             raise HTTPException(409)
         data.revision = (existing or {}).get("revision", 0) + 1
+        if data.excluded or data.mode == "DISABLED":
+            await c.execute(
+                db.connections.delete().where(
+                    db.connections.c.id == "ig_saved_pair",
+                    db.connections.c.rights["sender"].as_string() == key,
+                )
+            )
+            delivery = getattr(app.state, "ig_delivery", None)
+            if delivery and delivery.sender == key:
+                delivery.stopped = True
+                delivery.takeover = True
         if data.excluded:
             data.summary = ""
         await c.execute(db.contacts.delete().where(db.contacts.c.id == key))
@@ -876,8 +887,16 @@ async def renew():
 
 @app.post(prefix + "/setup/instagram/revoke", dependencies=protected)
 async def revoke():
+    delivery = getattr(app.state, "ig_delivery", None)
+    if delivery:
+        delivery.stopped = True
+        delivery.takeover = True
     async with p.gate(), db.engine.begin() as c:
-        await ig.provider.revoke()
+        await c.execute(
+            db.connections.delete().where(db.connections.c.id == "ig_saved_pair")
+        )
+        if not getattr(app.state, "instagram_bridge", False):
+            await ig.provider.revoke()
         await c.execute(
             db.connections.delete().where(db.connections.c.id == "instagram")
         )
