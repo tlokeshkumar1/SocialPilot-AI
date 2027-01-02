@@ -17,7 +17,7 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from . import conversation, vault
+from . import conversation, ig_telugu, vault
 
 LIGHTNING = "nvidia/nemotron-3.5-lightning-30b-a3b"
 NANO = "nvidia/nemotron-3-nano-30b-a3b"
@@ -285,7 +285,11 @@ class Nim:
             if len(content) > s.input_limit:
                 raise Unavailable("INPUT_TOO_LONG")
             guidance = (
-                conversation.prompt(data)
+                (
+                    ig_telugu.prompt(data.get("retry_checkin", False))
+                    if ig_telugu.checkin(data["message"])
+                    else conversation.prompt(data)
+                )
                 + (
                     " This is an Instagram draft. Map casual chat to unknown. "
                     + (

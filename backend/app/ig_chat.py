@@ -4,7 +4,7 @@ import re
 import unicodedata
 from types import SimpleNamespace
 
-from . import ai, conversation, secretary
+from . import ai, conversation, ig_telugu, secretary
 
 SOCIAL = re.compile(
     r"(?:(?:hi|hey|hello|namaste|hola|hii+|good (?:morning|night|evening|afternoon))(?: (?:jarvis|bro|dude))?|"
@@ -18,7 +18,9 @@ SOCIAL = re.compile(
 
 
 def social(text):
-    return bool(SOCIAL.fullmatch(text.casefold().strip(" !?.।")))
+    return ig_telugu.checkin(text) or bool(
+        SOCIAL.fullmatch(text.casefold().strip(" !?.।"))
+    )
 
 
 def eligible(body, owner):
@@ -38,6 +40,8 @@ def eligible(body, owner):
         or secretary.CLAIM.search(reply.casefold())
     ):
         return False
+    if ig_telugu.checkin(text):
+        return ig_telugu.relevant(reply, body["language"])
     if any(not (unicodedata.category(c)[0] in "LM" or c in " !?.,'’।") for c in reply):
         return False
     if (owner and owner.casefold() in reply.casefold()) or re.search(

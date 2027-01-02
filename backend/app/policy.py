@@ -13,7 +13,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, text
 
-from . import ai, db, knowledge, telegram
+from . import ai, db, ig_telugu, knowledge, telegram
 from .providers import Incoming
 
 
@@ -410,25 +410,42 @@ async def resume(eid, *, review=False):
                         day = db.today()
                         return await db.count(day, ai.cfg.nvidia_daily_request_limit)
 
-                    if extra and not extra.get("ig_chat"):
+                    checkin = bool(extra) and ig_telugu.checkin(m.text)
+                    if checkin:
+                        history = []
+                        extra["unanswered"] = []
+                    elif extra and not extra.get("ig_chat"):
                         extra["profile"]["facts"] = await knowledge.lookup(
                             key.split(":", 1)[1],
                             dict(message=m.text, **extra),
                             instagram=True,
                         )
-                    out, tokens = await nim.infer(
-                        dict(
-                            message=m.text,
-                            style=p.personality,
-                            summary=p.summary
-                            if r.memory and not extra.get("ig_chat")
-                            else "",
-                            history=history,
-                            **extra,
-                        ),
-                        reserve,
+                    payload = dict(
+                        message=m.text,
+                        style="Friendly" if checkin else p.personality,
+                        summary=p.summary
+                        if r.memory and not extra.get("ig_chat") and not checkin
+                        else "",
+                        history=history,
+                        **extra,
                     )
+                    out, tokens = await nim.infer(payload, reserve)
                     await db.count(day, 200, tokens)
+                    if (
+                        checkin
+                        and out.suggested_action == "draft"
+                        and out.intent == "unknown"
+                        and out.risk_level == "low"
+                        and not ig_telugu.relevant(out.reply, out.language)
+                    ):
+                        # Never feed the unrelated draft back into the conversation.
+                        approval = out.requires_approval
+                        out, tokens = await nim.infer(
+                            dict(payload, retry_checkin=True), reserve
+                        )
+                        await db.count(day, 200, tokens)
+                        if approval:
+                            out = out.model_copy(update={"requires_approval": True})
                 body.update(out.model_dump())
                 if (
                     out.intent not in p.topics
@@ -445,6 +462,14 @@ async def resume(eid, *, review=False):
                     state = out.suggested_action
             except ai.Unavailable:
                 state = "error"
+        if (
+            state == "draft"
+            and key.startswith("instagram:")
+            and ig_telugu.checkin(m.text)
+            and not ig_telugu.relevant(out.reply, out.language)
+        ):
+            state = "flag"
+            body["review_reason"] = "Telugu check-in needs a direct answer"
         if state != "draft":
             body.pop("reply", None)
         async with db.engine.begin() as c:

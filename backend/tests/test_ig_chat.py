@@ -351,3 +351,63 @@ async def test_signed_echo_alias(pilot, monkeypatch, change, paused):  # noqa: F
         await consume("different")
         assert d.takeover
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["Ela unnav", "Ela unnav ?", "Nuvvu ela unnavu?", "Ela unnaru?", "Baagunnava?"],
+)
+def test_telugu_direct_answer(question):
+    def ok(reply):
+        return eligible(
+            sample(text=question, language="romanized_telugu", reply=reply), "Lokesh"
+        )
+
+    assert ok("Nenu baagunnanu! Nuvvu?")
+    assert ok("Bagunnanu, meeru ela unnaru?")
+    assert not ok("Ela unnav? Manam vellam, teesukovali? Andaru?")
+    assert not ok("nenu bavuna, nuvu ?")
+    assert not ok("Bagunnanu! Movie ki veldama?")
+
+
+@pytest.mark.parametrize(
+    "second,expected", [("Baagunnanu! Nuvvu?", "draft"), ("Manam vellam?", "flag")]
+)
+async def test_repeated_checkin(pilot, monkeypatch, second, expected):  # noqa: F811
+    c, d, calls = pilot
+    monkeypatch.setattr(ai.cfg, "llm_provider", "nim")
+
+    def make(reply):
+        return ai.Result(
+            intent="unknown",
+            language="romanized_telugu",
+            risk_level="low",
+            confidence=0.95,
+            suggested_action="draft",
+            requires_approval=True,
+            reply=reply,
+        ), 10
+
+    infer = AsyncMock(
+        side_effect=[
+            make("Bagunnanu!"),
+            make("Ela unnav? Manam vellam, teesukovali? Andaru?"),
+            make(second),
+        ]
+    )
+    monkeypatch.setattr(policy.nim, "infer", infer)
+    await c.post(
+        "rules", json={"platforms": ["instagram"], "memory": True, "revision": 1}
+    )
+    assert await d.process(msg("a", "Ela unnav")) == "draft"
+    assert await d.process(msg("b", "Ela unnav")) == expected
+    assert infer.await_count == 3
+    payload = infer.await_args.args[0]
+    assert (
+        payload["retry_checkin"]
+        and not payload["history"]
+        and not payload["unanswered"]
+    )
+    last = (await dash(c))["events"][0]
+    assert last["body"].get("reply") == (second if expected == "draft" else None)
+    assert not calls
