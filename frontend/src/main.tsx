@@ -96,6 +96,7 @@ type Entry = {
     reply: string;
     language: string;
     risk_level: string;
+    owner_request?: boolean;
     attempts?: number;
     next_attempt?: number;
     confidence: number;
@@ -238,6 +239,12 @@ type Data = {
   challenge?: string;
   business_status: string;
   instagram_mode?: string;
+  ig_live?: {
+    active: boolean;
+    auto: boolean;
+    sender: string | null;
+    fresh: string[];
+  } | null;
   contacts: { id: string; policy: Policy }[];
   events: Entry[];
   audit: { id: string; created: string; action: string }[];
@@ -466,9 +473,15 @@ export function App() {
     try {
       const result = await request(path, body, method);
       notify(
-        typeof result === "string"
-          ? "Simulation · " + result
-          : "Saved · no messages sent",
+        result?.delivery
+          ? result.delivery === "sent"
+            ? "Instagram accepted the reply."
+            : "Instagram delivery " +
+              result.delivery +
+              ". Check Instagram before taking further action."
+          : typeof result === "string"
+            ? "Simulation · " + result
+            : "Saved · no messages sent",
       );
       await q.refetch();
     } catch (e) {
@@ -608,6 +621,11 @@ export function App() {
     usage = d.usage.find((u) => u.id === d.today);
   const local = (s: string) =>
     new Date(s).toLocaleString("en-IN", { timeZone: d.rules.timezone });
+  const canSend = (e: Entry) =>
+    d.ig_live?.active &&
+    !d.rules.stop &&
+    d.ig_live.sender === e.contact &&
+    d.ig_live.fresh.includes(e.id);
   const list = (items: Entry[]) =>
     items.length ? (
       items.map((e) => (
@@ -659,11 +677,31 @@ export function App() {
               ? " · heuristic " + e.body.confidence
               : ""}
           </small>
+          {e.body.owner_request && (
+            <strong>Personal secretary · Owner decision needed</strong>
+          )}
           <p>{e.body.text}</p>
           {e.state === "draft" ? (
             <form
               onSubmit={(ev) => {
                 ev.preventDefault();
+                if (canSend(e)) {
+                  const reply = String(
+                    new FormData(ev.currentTarget).get("reply") ?? "",
+                  ).trim();
+                  if (
+                    reply &&
+                    window.confirm(
+                      "Send this real Instagram reply to " +
+                        e.contact +
+                        "?\n\nAI assistant · " +
+                        reply,
+                    )
+                  ) {
+                    act("instagram/send/" + e.id, { reply });
+                  }
+                  return;
+                }
                 act("approvals/" + e.id, {
                   action: "approve",
                   reply: new FormData(ev.currentTarget).get("reply"),
@@ -675,7 +713,9 @@ export function App() {
                 name="reply"
                 defaultValue={e.body.reply}
               />
-              <button>Approve dry run</button>{" "}
+              <button>
+                {canSend(e) ? "Approve & Send" : "Approve dry run"}
+              </button>{" "}
               <button
                 type="button"
                 className="soft"
@@ -735,7 +775,15 @@ export function App() {
       <main>
         <header>
           <span>
-            ● {d.rules.stop ? "Stopped" : "Dry run"} · {d.provider}
+            ●{" "}
+            {d.rules.stop
+              ? "Stopped"
+              : d.ig_live?.active
+                ? d.ig_live.auto
+                  ? "LIVE · Instagram · auto greetings enabled for AUTO_REPLY"
+                  : "LIVE · Instagram · manual send"
+                : "Dry run"}{" "}
+            · {d.provider}
           </span>
           <button
             className="soft"
@@ -825,7 +873,17 @@ export function App() {
             </div>
           </>
         )}
-        {page === "Approvals" && list(drafts)}
+        {page === "Approvals" &&
+          (drafts.some((e) => e.body.owner_request) ? (
+            <>
+              <h2>Personal secretary · Owner requests</h2>
+              {list(drafts.filter((e) => e.body.owner_request))}
+              <h2>Other drafts</h2>
+              {list(drafts.filter((e) => !e.body.owner_request))}
+            </>
+          ) : (
+            list(drafts)
+          ))}
         {page === "Inbox" && (
           <>
             {search}
@@ -982,7 +1040,10 @@ export function App() {
                         : typeof v === "number"
                           ? Number(form.get(k))
                           : form.get(k);
-                if (d.instagram_mode === "receive_only" || d.instagram_mode === "render_bridge") {
+                if (
+                  d.instagram_mode === "receive_only" ||
+                  d.instagram_mode === "render_bridge"
+                ) {
                   const others = (obj.platforms as string[]).filter(
                     (x) => x !== "instagram",
                   );
@@ -993,7 +1054,8 @@ export function App() {
                 act("rules", obj);
               }}
             >
-              {(d.instagram_mode === "receive_only" || d.instagram_mode === "render_bridge") && (
+              {(d.instagram_mode === "receive_only" ||
+                d.instagram_mode === "render_bridge") && (
                 <label>
                   <input
                     type="checkbox"
@@ -1091,15 +1153,25 @@ export function App() {
           [
             "Telegram · private bot chats",
             "Telegram · connected business · " + d.business_status,
-            ...(d.instagram_mode === "receive_only" || d.instagram_mode === "render_bridge"
+            ...(d.instagram_mode === "receive_only" ||
+            d.instagram_mode === "render_bridge"
               ? []
               : ["Instagram · professional"]),
             "WhatsApp · eligibility blocked",
           ].map((x) => <article key={x}>{x} · Offline</article>)}
         {page === "Connections" && <ManualInstagram provider={d.provider} />}
         {page === "Connections" && d.instagram_mode === "render_bridge" && (
-          <article><h2>Instagram · Render listener</h2>
-            <p>Pair in the terminal, enable Instagram drafts in Rules and save the paired contact in DRAFT_ONLY mode. Approval is local. Copy approved replies into Instagram yourself.</p>
+          <article>
+            <h2>Instagram · Render listener</h2>
+            <p>
+              Pair in the terminal, enable Instagram drafts in Rules and save
+              the paired contact in DRAFT_ONLY mode.{" "}
+              {d.ig_live?.active
+                ? "Only new paired drafts can be sent. Every reply includes the AI label."
+                : "Approval is local. Copy approved replies into Instagram yourself."}{" "}
+              {d.ig_live?.auto &&
+                "Select AUTO_REPLY only with consent. Only the fixed “AI assistant · Hello!” greeting can send automatically, up to five per hour and one per minute. All other eligible replies require approval."}
+            </p>
           </article>
         )}
         {page === "Connections" && d.instagram_mode === "receive_only" && (

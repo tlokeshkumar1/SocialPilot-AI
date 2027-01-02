@@ -116,7 +116,8 @@ async def setup(password):
 async def health():
     async with db.engine.connect() as c:
         await c.scalar(db.users.select())
-    return {"status": "ok", "dry_run": True}
+    delivery = getattr(app.state, "ig_delivery", None)
+    return {"status": "ok", "dry_run": not (delivery and not delivery.stopped)}
 
 
 @app.post(prefix + "/auth/login")
@@ -198,8 +199,12 @@ async def dashboard():
             )
             or {}
         )
+        delivery = getattr(app.state, "ig_delivery", None)
         return dict(
-            instagram_mode="render_bridge" if getattr(app.state, "instagram_bridge", False) else ig.provider.mode,
+            ig_live=delivery.status() if delivery else None,
+            instagram_mode="render_bridge"
+            if getattr(app.state, "instagram_bridge", False)
+            else ig.provider.mode,
             business_status=(
                 "offline"
                 if not rights
@@ -224,8 +229,8 @@ async def dashboard():
             model=cfg.nvidia_model,
             provider=cfg.llm_provider,
             limit=cfg.nvidia_daily_request_limit,
-            dry_run=True,
-            automation=False,
+            dry_run=not (delivery and not delivery.stopped),
+            automation=bool(delivery and delivery.auto and not delivery.stopped),
         )
 
 
@@ -295,6 +300,9 @@ async def rules(data: p.Rules):
 
 @app.post(prefix + "/automation/emergency-stop", dependencies=protected)
 async def stop():
+    delivery = getattr(app.state, "ig_delivery", None)
+    if delivery:
+        delivery.stopped = True
     async with p.gate(), db.engine.begin() as c:
         r = await p.rules(c)
         r.stop = True
@@ -410,6 +418,18 @@ async def manual_instagram(data: ManualDM):
         {"mode": mode, "reply": "AI assistant · " + draft.reply},
         headers={"Cache-Control": "no-store"},
     )
+
+
+class InstagramReply(p.Strict):
+    reply: str = Field(min_length=1, max_length=800)
+
+
+@app.post(prefix + "/instagram/send/{eid}", dependencies=protected)
+async def instagram_send(eid: str, data: InstagramReply):
+    delivery = getattr(app.state, "ig_delivery", None)
+    if not delivery:
+        raise HTTPException(409, "Live pilot disabled")
+    return {"delivery": await delivery.send(eid, data.reply)}
 
 
 class Decision(p.Strict):

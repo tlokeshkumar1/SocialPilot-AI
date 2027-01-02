@@ -72,6 +72,7 @@ def loop_lock():
 
 
 nim = ai.Nim(ai.cfg)
+pilot_auto_contact = None
 
 
 @asynccontextmanager
@@ -124,7 +125,10 @@ async def allowed(c, key, sent_at=None):
         return
     if key.startswith("instagram:") and (
         not p
-        or p.get("mode") != "DRAFT_ONLY"
+        or (
+            p.get("mode") != "DRAFT_ONLY"
+            and not (key == pilot_auto_contact and p.get("mode") == "AUTO_REPLY")
+        )
         or (sent_at is not None and not 0 <= time.time() - sent_at < 86400)
     ):
         return
@@ -340,6 +344,11 @@ async def resume(eid, *, review=False):
             "intent": kind,
             "text": m.text[:800],
         }
+        if key.startswith("instagram:") and state == "draft":
+            from .ig_delivery import owner_request
+
+            if owner_request(m.text):
+                body["owner_request"] = True
         if state == "draft":
             try:
                 if ai.cfg.llm_provider == "mock":

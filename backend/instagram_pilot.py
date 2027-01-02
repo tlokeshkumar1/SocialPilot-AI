@@ -1,4 +1,4 @@
-"""Run from backend. Single paired sender, local owner review, no Instagram send."""
+"""Run from backend. Single paired sender, opt-in delivery."""
 
 import argparse
 import asyncio
@@ -22,8 +22,9 @@ class Session:
         self.code = "PAIR " + secrets.token_hex(6)
         self.started = time.time()
         self.sender = None
+        self.delivery = None
 
-    async def consume(self, response):
+    async def consume(self, response, queue=None):
         from app import policy, providers
 
         for msg in providers.parse("instagram", response.content, response.headers):
@@ -35,16 +36,64 @@ class Session:
                     and self.started - 2 <= msg.sent_at <= self.started + 300
                 ):
                     self.sender = msg.contact
+                    if self.delivery:
+                        self.delivery.sender = self.sender
+                        if self.delivery.auto:
+                            policy.pilot_auto_contact = self.sender
                     print(
                         "Paired. Save this contact in DRAFT_ONLY mode:",
                         self.sender,
                         flush=True,
                     )
                 continue
-            if msg.contact == self.sender:
-                print("Instagram decision", await policy.process(msg), flush=True)
+            if msg.contact != self.sender or msg.text.upper().startswith("PAIR "):
+                continue
+            if queue is None:
+                await self.process(msg)
+            elif queue.full():
+                print("Local queue full. Message skipped.", flush=True)
+            else:
+                queue.put_nowait(msg)
+
+    async def process(self, msg):
+        from app import policy
+
+        if not 0 <= time.time() - msg.sent_at < 300:
+            return
+        state = await (
+            self.delivery.process(msg) if self.delivery else policy.process(msg)
+        )
+        print("Instagram decision", state, flush=True)
 
     async def run(self, secret):
+        queue = asyncio.Queue(maxsize=16)
+
+        async def worker():
+            while True:
+                msg = await queue.get()
+                try:
+                    await self.process(msg)
+                except (
+                    HTTPException,
+                    httpx.HTTPError,
+                    ValueError,
+                    KeyError,
+                    TypeError,
+                    AttributeError,
+                ):
+                    print("Instagram processing rejected. No replay.", flush=True)
+                finally:
+                    queue.task_done()
+                    del msg
+
+        async with asyncio.TaskGroup() as tasks:
+            job = tasks.create_task(worker())
+            try:
+                await self.listen(secret, queue)
+            finally:
+                job.cancel()
+
+    async def listen(self, secret, queue):
         async with httpx.AsyncClient(
             base_url=ORIGIN, timeout=35, trust_env=False
         ) as client:
@@ -66,7 +115,8 @@ class Session:
                         )
                         await asyncio.sleep(10)
                         continue
-                    await self.consume(r)
+                    await self.consume(r, queue)
+                    del r
                 except (
                     httpx.HTTPError,
                     HTTPException,
@@ -86,7 +136,27 @@ def main():
         action="store_true",
         help="Allow eligible messages to reach configured NVIDIA NIM",
     )
-    live = args.parse_args().nim
+    args.add_argument(
+        "--allow-send",
+        action="store_true",
+        help="Enable explicit owner-approved Instagram sends",
+    )
+    args.add_argument(
+        "--auto-greetings",
+        action="store_true",
+        help="Permit exact greetings for paired AUTO_REPLY contact",
+    )
+    args.add_argument(
+        "--facebook-graph",
+        action="store_true",
+        help="Use graph.facebook.com with a compatible token",
+    )
+    options = args.parse_args()
+    live = options.nim
+    if options.auto_greetings and not options.allow_send:
+        args.error("Auto greetings require --allow-send")
+    if options.allow_send and not live:
+        args.error("Live pilot requires --nim")
     root = Path(__file__).resolve().parent
     dist = root.parent / "frontend" / "dist"
     if not (dist / "index.html").is_file():
@@ -121,6 +191,22 @@ def main():
     ai.cfg.instagram_owner = ai.cfg.instagram_owner or "Lokesh"
     app = backend.app
     app.state.instagram_bridge = True
+    if options.allow_send:
+        from app.ig_delivery import Delivery
+
+        token = getpass.getpass("Instagram messaging access token (hidden): ").strip()
+        if (
+            not token
+            or token == secret
+            or token == ai.cfg.nvidia_api_key.get_secret_value()
+        ):
+            raise SystemExit("Use a separate Instagram messaging access token")
+        app.state.ig_delivery = Delivery(
+            token, options.auto_greetings, options.facebook_graph
+        )
+        print("LIVE Instagram. Emergency stop disarms sending until restart.")
+        if options.auto_greetings:
+            print("AUTO_REPLY can send AI assistant · Hello! without review after pairing.")
     original = app.router.lifespan_context
 
     @asynccontextmanager
@@ -134,6 +220,7 @@ def main():
                 )
             await backend.expire()
             session = Session()
+            session.delivery = getattr(app.state, "ig_delivery", None)
             print(
                 "Open http://127.0.0.1:18947 and sign in. Within five minutes send this from your consenting tester:",
                 session.code,
@@ -142,7 +229,7 @@ def main():
             print(
                 "Provider",
                 ai.cfg.llm_provider,
-                "Manual review only. Ctrl+C stops intake.",
+                "Ctrl+C stops intake.",
             )
             task = asyncio.create_task(session.run(secret))
             try:
