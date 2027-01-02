@@ -328,7 +328,14 @@ def main():
         action="store_true",
         help="Read-only Creator account check and exit",
     )
+    args.add_argument(
+        "--chat-pace",
+        action="store_true",
+        help="Paired auto-chat only, 3s cooldown and 30 attempts/hour",
+    )
     options = args.parse_args()
+    if options.chat_pace and not options.auto_chat:
+        args.error("--chat-pace requires --auto-chat")
     if options.auto_chat and (options.auto_greetings or not options.allow_send):
         args.error(
             "--auto-chat requires --allow-send and cannot be combined with --auto-greetings"
@@ -396,6 +403,7 @@ def main():
             options.auto_greetings,
             options.facebook_graph,
             chat=options.auto_chat,
+            chat_pace=options.chat_pace,
         )
         print("LIVE Instagram. Emergency stop disarms sending until restart.")
         if options.auto_chat:

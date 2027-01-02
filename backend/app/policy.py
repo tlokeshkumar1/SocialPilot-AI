@@ -411,7 +411,10 @@ async def resume(eid, *, review=False):
                         return await db.count(day, ai.cfg.nvidia_daily_request_limit)
 
                     checkin = bool(extra) and ig_telugu.checkin(m.text)
-                    if checkin:
+                    if checkin or (
+                        extra.get("ig_chat")
+                        and ig_telugu.GREETING.fullmatch(m.text.strip())
+                    ):
                         history = []
                         extra["unanswered"] = []
                     elif extra and not extra.get("ig_chat"):
@@ -460,7 +463,9 @@ async def resume(eid, *, review=False):
                     state = "ignore"
                 else:
                     state = out.suggested_action
-            except ai.Unavailable:
+            except ai.Unavailable as exc:
+                if key.startswith("instagram:"):
+                    print("Instagram inference error", exc.code, flush=True)
                 state = "error"
         if (
             state == "draft"
@@ -470,6 +475,12 @@ async def resume(eid, *, review=False):
         ):
             state = "flag"
             body["review_reason"] = "Telugu check-in needs a direct answer"
+        if state == "flag" and key.startswith("instagram:"):
+            print(
+                "Instagram flagged",
+                body.get("review_reason", "Check allowed topic, risk and model action"),
+                flush=True,
+            )
         if state != "draft":
             body.pop("reply", None)
         async with db.engine.begin() as c:

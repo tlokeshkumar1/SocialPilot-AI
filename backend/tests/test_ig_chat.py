@@ -411,3 +411,71 @@ async def test_repeated_checkin(pilot, monkeypatch, second, expected):  # noqa: 
     last = (await dash(c))["events"][0]
     assert last["body"].get("reply") == (second if expected == "draft" else None)
     assert not calls
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Baagunna, mari nuvvu",
+        "Nenu bagunnanu 😊",
+        "Baagane unnanu! Meeru?",
+        "Bavunnanu. Nuvu?",
+        "Nenu baaga unnanu.",
+    ],
+)
+def test_common_variants(answer):
+    assert eligible(
+        sample(text="Ela unnav ?", language="romanized_telugu", reply=answer), "Lokesh"
+    )
+
+
+async def test_chat_pace_and_nim(pilot, monkeypatch, capsys):  # noqa: F811
+    import time
+
+    from app import db
+
+    c, d, calls = pilot
+    d.chat = d.auto = d.chat_pace = True
+    monkeypatch.setattr(policy, "pilot_chat_contact", d.sender)
+    monkeypatch.setattr(policy, "pilot_auto_contact", d.sender)
+    monkeypatch.setattr(ai.cfg, "llm_provider", "nim")
+    monkeypatch.setattr(ai.cfg, "nvidia_api_key", ai.SecretStr("test-nim-secret"))
+
+    def respond(request):
+        obj = json.loads(request.content)
+        item = json.loads(obj["messages"][1]["content"])
+        answer = sample()
+        del answer["text"], answer["ig_chat"]
+        if item["message"] == "Ela unnav ?":
+            answer.update(
+                reply="Nenu baaga unnanu. Nuvvu?", language="romanized_telugu"
+            )
+        return httpx.Response(
+            200,
+            json=dict(
+                model=obj["model"],
+                choices=[
+                    dict(finish_reason="stop", message=dict(content=json.dumps(answer)))
+                ],
+                usage=dict(total_tokens=42),
+            ),
+        )
+
+    monkeypatch.setattr(policy.nim, "transport", httpx.MockTransport(respond))
+    await c.post("contacts/instagram:3", json={"mode": "AUTO_REPLY", "revision": 1})
+    assert await d.process(msg()) == "sent"
+    assert await d.process(msg("2", "hi")) == "draft"
+    async with db.engine.begin() as conn:
+        row = (
+            await conn.execute(db.events.select().where(db.events.c.state == "sent"))
+        ).one()
+        await conn.execute(
+            db.events.update()
+            .where(db.events.c.id == row.id)
+            .values(body=dict(row.body, ig_attempt=int(time.time()) - 6))
+        )
+    assert await d.process(msg("3", "Ela unnav ?")) == "sent"
+    assert len(calls) == 2
+    log = capsys.readouterr().out
+    assert log.count("NIM HTTP 200") == 3 and "Cooldown 3s" in log
+    assert "test-nim-secret" not in log and "Ela unnav" not in log

@@ -49,10 +49,18 @@ def owner_request(text):
 
 class Delivery:
     def __init__(
-        self, token, auto=False, facebook=False, transport=None, *, chat=False
+        self,
+        token,
+        auto=False,
+        facebook=False,
+        transport=None,
+        *,
+        chat=False,
+        chat_pace=False,
     ):
         self.token = token
         self.chat = chat
+        self.chat_pace = chat and chat_pace
         self.auto = auto or chat
         self.sent_ids = deque(maxlen=128)
         self.pending_receipt = None
@@ -129,8 +137,8 @@ class Delivery:
         if self.auto and (self.chat or GREETING.fullmatch(msg.text.strip())):
             try:
                 return await self.send(eid, "", automatic=True)
-            except HTTPException:
-                pass
+            except HTTPException as exc:
+                print("Instagram auto withheld:", exc.detail, flush=True)
         return state
 
     async def send(self, eid, reply, automatic=False):
@@ -168,7 +176,9 @@ class Delivery:
                         and (self.chat or GREETING.fullmatch(body["text"].strip()))
                         and time.time() - stamp < 120
                     ):
-                        raise HTTPException(409)
+                        raise HTTPException(
+                            409, "Check AUTO_REPLY, topic, risk and message age"
+                        )
                     recent = (
                         (
                             await c.execute(
@@ -182,16 +192,26 @@ class Delivery:
                         .scalars()
                         .all()
                     )
-                    if len(recent) >= 5 or any(
-                        time.time() - x["ig_attempt"] < 60 for x in recent
-                    ):
-                        raise HTTPException(409)
+                    cap, gap = (30, 3) if self.chat_pace else (5, 60)
+                    if len(recent) >= cap:
+                        raise HTTPException(409, f"Hourly attempt limit {cap} reached")
+                    if any(time.time() - x["ig_attempt"] < gap for x in recent):
+                        raise HTTPException(409, f"Cooldown {gap}s")
                     reply = body["reply"].strip().removeprefix(LABEL)
                     if self.chat:
                         from .ig_chat import eligible
 
                         if not eligible(body, ai.cfg.instagram_owner):
-                            raise HTTPException(409, "Owner review needed")
+                            reason = (
+                                "Outside social scope"
+                                if not body.get("ig_chat")
+                                else "Model requested approval"
+                                if body.get("requires_approval")
+                                else "Confidence below 0.90"
+                                if body.get("confidence", 0) < 0.9
+                                else "Reply failed local social checks"
+                            )
+                            raise HTTPException(409, reason)
                     else:
                         if not GREETING.fullmatch(reply):
                             raise HTTPException(409, "Generated reply needs review")
