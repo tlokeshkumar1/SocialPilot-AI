@@ -129,6 +129,46 @@ class Session:
                     await asyncio.sleep(3)
 
 
+def check_account(token, facebook=True, transport=None):
+    host = "graph.facebook.com" if facebook else "graph.instagram.com"
+    if not token or not token.isascii() or not token.isprintable() or " " in token:
+        raise SystemExit("Paste only the raw messaging access token.")
+    print("Checking account access on", host)
+    try:
+        with httpx.Client(
+            transport=transport, trust_env=False, timeout=15, follow_redirects=False
+        ) as client:
+            r = client.get(
+                f"https://{host}/v27.0/{ACCOUNT}",
+                params={"fields": "id"},
+                headers={"Authorization": "Bearer " + token},
+            )
+            data = r.json()
+            if (
+                r.status_code == 200
+                and not data.get("error")
+                and str(data.get("id")) == ACCOUNT
+            ):
+                print("Account access OK. Sending permission remains untested.")
+                return
+            error = data.get("error") or {}
+            code = error.get("code")
+            sub = error.get("error_subcode")
+            print(
+                "HTTP",
+                r.status_code,
+                "Meta code",
+                code if type(code) is int else "unknown",
+                "subcode",
+                sub if type(sub) is int else "unknown",
+            )
+    except (httpx.HTTPError, ValueError, AttributeError):
+        raise SystemExit("Account check unavailable. No send attempted.") from None
+    raise SystemExit(
+        "Account access unverified. Check the token, host and account grants. No send attempted."
+    )
+
+
 def main():
     args = argparse.ArgumentParser()
     args.add_argument(
@@ -146,12 +186,34 @@ def main():
         action="store_true",
         help="Permit exact greetings for paired AUTO_REPLY contact",
     )
-    args.add_argument(
+    hosts = args.add_mutually_exclusive_group()
+    hosts.add_argument(
         "--facebook-graph",
+        dest="facebook_graph",
         action="store_true",
-        help="Use graph.facebook.com with a compatible token",
+        help="Unified Login (default)",
+    )
+    hosts.add_argument(
+        "--instagram-graph",
+        dest="facebook_graph",
+        action="store_false",
+        help="Legacy Instagram Login",
+    )
+    args.set_defaults(facebook_graph=True)
+    args.add_argument(
+        "--check-token",
+        action="store_true",
+        help="Read-only Creator account check and exit",
     )
     options = args.parse_args()
+    if options.check_token:
+        if options.allow_send or options.auto_greetings:
+            args.error("Run --check-token separately")
+        check_account(
+            getpass.getpass("Instagram messaging access token (hidden): ").strip(),
+            options.facebook_graph,
+        )
+        return
     live = options.nim
     if options.auto_greetings and not options.allow_send:
         args.error("Auto greetings require --allow-send")
@@ -201,12 +263,15 @@ def main():
             or token == ai.cfg.nvidia_api_key.get_secret_value()
         ):
             raise SystemExit("Use a separate Instagram messaging access token")
+        check_account(token, options.facebook_graph)
         app.state.ig_delivery = Delivery(
             token, options.auto_greetings, options.facebook_graph
         )
         print("LIVE Instagram. Emergency stop disarms sending until restart.")
         if options.auto_greetings:
-            print("AUTO_REPLY can send AI assistant · Hello! without review after pairing.")
+            print(
+                "AUTO_REPLY can send AI assistant · Hello! without review after pairing."
+            )
     original = app.router.lifespan_context
 
     @asynccontextmanager
